@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Manprot Harness</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" type="image/png" href="/mark-light.png">
+<link rel="icon" type="image/png" href="/mark-dark.png" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script src="/theme.js"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></symbol>
+  <symbol id="i-up" viewBox="0 0 20 20"><path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9"/></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 4.5v11M5.5 11l4.5 4.5 4.5-4.5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 20 20"><rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 20 20"><path d="M5.5 8l4.5 4.5L14.5 8"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3.5 6h13M3.5 10h13M3.5 14h13"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 20 20"><path d="M6 3.25h8a3.25 3.25 0 0 1 3.25 3.25v5a3.25 3.25 0 0 1-3.25 3.25H9l-5 2.5.6-3.55a3.2 3.2 0 0 1-1.85-3V6.5A3.25 3.25 0 0 1 6 3.25Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 20 20"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="10" height="10" rx="2.25"/><path d="M12.75 4.5A2.25 2.25 0 0 0 10.6 3H5.25A2.25 2.25 0 0 0 3 5.25v5.35a2.25 2.25 0 0 0 1.5 2.15"/></symbol>
+  <symbol id="i-new" viewBox="0 0 20 20"><path d="M9.5 3.75H5.5A1.75 1.75 0 0 0 3.75 5.5v9c0 .97.78 1.75 1.75 1.75h9c.97 0 1.75-.78 1.75-1.75v-4"/><path d="M14.4 3.1a1.5 1.5 0 0 1 2.1 2.1l-6 6.1-2.8.7.7-2.8z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 20 20"><path d="M3.5 6.25h6.25M14.25 6.25h2.25M3.5 13.75h2.25M10.25 13.75h6.25"/><circle cx="12" cy="6.25" r="2.25"/><circle cx="8" cy="13.75" r="2.25"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.75 6c0-.83.67-1.5 1.5-1.5h3.3c.4 0 .78.16 1.06.44l.94.93c.28.28.66.44 1.06.44h5.14c.83 0 1.5.67 1.5 1.5V14c0 .83-.67 1.5-1.5 1.5H4.25c-.83 0-1.5-.67-1.5-1.5z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><path d="M2.75 10h14.5M10 2.75c2 2 3 4.4 3 7.25s-1 5.25-3 7.25c-2-2-3-4.4-3-7.25s1-5.25 3-7.25z"/></symbol>
+  <symbol id="i-think" viewBox="0 0 20 20"><path d="M7.75 14.25h4.5M8.5 17h3M10 2.75a5 5 0 0 0-3.1 8.93c.55.44.85 1 .85 1.62v.95h4.5v-.95c0-.62.3-1.18.85-1.62A5 5 0 0 0 10 2.75z"/></symbol>
+  <symbol id="i-memory" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><path d="M10 5.75V10l2.75 1.75"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 20 20"><path d="M4 16l.8-3.3 8.9-8.9a1.45 1.45 0 0 1 2.05 0l.45.45a1.45 1.45 0 0 1 0 2.05l-8.9 8.9z"/></symbol>
+  <symbol id="i-thumb" viewBox="0 0 20 20"><path d="M5.8 8.3 9 4.7l.7-2.1c.3-.9 2.9-.5 2.6 2.1l-.5 2.9h3.9c1.2 0 2 .9 1.7 2.2l-1.2 5.3c-.2 1-1 1.6-2 1.6H8.5l-2.7-.9zM5.8 8.3H2.6v8.4h3.2z"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 20 20"><path d="M3.3 8.2a7 7 0 0 1 11.9-2.9l1.5 2M16.7 3.2v4.1h-4.1M16.7 11.8a7 7 0 0 1-11.9 2.9l-1.5-2M3.3 16.8v-4.1h4.1"/></symbol>
+  <symbol id="i-data" viewBox="0 0 20 20"><ellipse cx="10" cy="5" rx="6.25" ry="2.6"/><path d="M3.75 5v10a6.25 2.6 0 0 0 12.5 0V5M3.75 10a6.25 2.6 0 0 0 12.5 0"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 20 20"><path d="M4 5.75h12M8 5.75v-1.5h4v1.5M5.5 5.75l.7 9.6c.05.65.6 1.15 1.25 1.15h5.1c.65 0 1.2-.5 1.25-1.15l.7-9.6"/></symbol>
+  <symbol id="i-box" viewBox="0 0 20 20"><path d="M10 2.75l6.25 3.5v7.5L10 17.25l-6.25-3.5v-7.5z"/><path d="M3.9 6.4L10 9.9l6.1-3.5M10 9.9v7.2"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.25"/><path d="M12.9 7.1l-1.5 4.3-4.3 1.5 1.5-4.3z"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 20 20"><rect x="5.25" y="5.25" width="9.5" height="9.5" rx="1.75"/><path d="M8 2.75v2.5M12 2.75v2.5M8 14.75v2.5M12 14.75v2.5M2.75 8h2.5M2.75 12h2.5M14.75 8h2.5M14.75 12h2.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 20 20"><path d="M10 2.75L15.75 5v4.6c0 3.5-2.3 6.3-5.75 7.65-3.45-1.35-5.75-4.15-5.75-7.65V5z"/><path d="M7.4 10.1l1.8 1.8 3.4-3.6"/></symbol>
+  <symbol id="i-out" viewBox="0 0 20 20"><path d="M8.25 4.75H5.5A1.75 1.75 0 0 0 3.75 6.5v8c0 .97.78 1.75 1.75 1.75h8c.97 0 1.75-.78 1.75-1.75v-2.75M11.5 3.75h4.75V8.5M16 4l-6.5 6.5"/></symbol>
+  <symbol id="i-side" viewBox="0 0 20 20"><rect x="3" y="3.75" width="14" height="12.5" rx="2.75"/><path d="M8 3.75v12.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.25"/><path d="M13 13l3.75 3.75"/></symbol>
+  <symbol id="i-file" viewBox="0 0 20 20"><path d="M11.25 2.75H6.5A1.75 1.75 0 0 0 4.75 4.5v11c0 .97.78 1.75 1.75 1.75h7c.97 0 1.75-.78 1.75-1.75V6.75z"/><path d="M11.25 2.75v4h4"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 20 20"><path d="M4.5 6l4 4-4 4M10.5 14.5h5"/></symbol>
+  <symbol id="i-calc" viewBox="0 0 20 20"><rect x="4.25" y="2.75" width="11.5" height="14.5" rx="2"/><path d="M7.25 6.25h5.5M7.5 10h.01M10 10h.01M12.5 10h.01M7.5 13.5h.01M10 13.5h.01M12.5 13.5h.01"/></symbol>
+</svg>
+
+
+
+<div id="app">
+  <aside id="side" aria-label="Chats">
+    <div class="side-top">
+      <button id="side-hide" class="icon" type="button" title="Hide the sidebar (Ctrl+B)" data-window-control>
+        <svg class="i"><use href="#i-side"/></svg>
+      </button>
+      <svg class="mark" viewBox="0 0 772 543" aria-hidden="true"><path fill="#0A6CFF" d="M176,4L201,13L397,156L259,243L249,259L253,280L207,250L196,249L191,255L188,436L172,450L35,534L17,536L4,521L5,115L24,93L162,8L175,5Z"/><path fill="#0050D6" d="M623,11L582,237L573,251L387,367L370,363L254,281L250,259L263,241L622,12Z"/><path class="ink" d="M636,5L651,5L665,11L756,68L768,85L768,432L762,444L747,455L614,537L597,539L584,529L581,519L581,242L625,10L635,6Z"/></svg>
+      <span>Manprot</span>
+    </div>
+    <button id="new-chat" class="nav" type="button" title="New chat (Ctrl+Shift+O)">
+      <svg class="i"><use href="#i-new"/></svg>New chat
+    </button>
+    <label class="search">
+      <svg class="i"><use href="#i-search"/></svg>
+      <input id="search" type="text" placeholder="Search chats" autocomplete="off" spellcheck="false" aria-label="Search chats" title="Search chats (Ctrl+K)">
+    </label>
+    <nav id="sessions" aria-label="Saved chats" tabindex="0"></nav>
+    <button id="settings-button" class="nav" type="button">
+      <svg class="i"><use href="#i-settings"/></svg>Settings
+    </button>
+  </aside>
+  <div id="scrim"></div>
+
+  <header id="top">
+    <button id="menu-button" class="icon" type="button" title="Show the sidebar (Ctrl+B)" data-window-control>
+      <svg class="i"><use href="#i-side"/></svg>
+    </button>
+    <button id="new-chat-top" class="icon" type="button" title="New chat (Ctrl+Shift+O)" data-window-control>
+      <svg class="i"><use href="#i-new"/></svg>
+    </button>
+    <div id="title"></div>
+    <button id="files-button" class="chip" type="button" aria-pressed="false" title="Files the model created or can read" data-window-control>
+      <svg class="i"><use href="#i-folder"/></svg><span class="chip-label">Files</span><span id="files-count" class="count"></span>
+    </button>
+  </header>
+
+  <main id="main" class="loading">
+    <section id="chat" aria-live="polite">
+      <div id="blocks"></div>
+    </section>
+
+    <div id="stage">
+      <div id="welcome">
+        <h1>What are we working on?</h1>
+        <p id="welcome-text"></p>
+      </div>
+      <div id="get-model" hidden>
+        <p id="get-model-text"></p>
+        <div class="progress" hidden><div></div></div>
+        <p id="get-model-status"></p>
+        <button id="get-model-button" class="button primary" type="button">Download</button>
+      </div>
+      <button id="jump" type="button" title="Jump to the latest message" hidden>
+        <svg class="i"><use href="#i-down"/></svg>
+      </button>
+
+      <footer id="composer">
+        <div id="queued"></div>
+        <div id="modes" role="radiogroup" aria-label="Mode">
+          <button type="button" role="radio" data-mode="chat">Chat</button>
+          <button type="button" role="radio" data-mode="agent">Agent <small>beta</small></button>
+          <button type="button" role="radio" data-mode="dungeon">Dungeon</button>
+        </div>
+        <div class="box">
+          <div id="slash-menu" class="menu" role="listbox" aria-label="Commands" hidden></div>
+          <textarea id="input" rows="1" placeholder="Send a message" autocomplete="off" spellcheck="true" aria-label="Message"></textarea>
+          <div class="bar">
+            <div class="anchor">
+              <button id="options-button" class="round" type="button" aria-haspopup="menu" aria-expanded="false" title="Add a file, or change memory and thinking" aria-label="Add and options">
+                <svg class="i"><use href="#i-plus"/></svg>
+              </button>
+              <div id="options-menu" class="menu" role="menu" aria-label="Add and options" hidden></div>
+            </div>
+            <input id="upload" type="file" hidden>
+            <button id="web-button" class="chip" type="button" aria-pressed="false">
+              <svg class="i"><use href="#i-globe"/></svg><span class="chip-label">Web</span>
+            </button>
+            <button id="effort-button" class="chip" type="button" hidden>
+              <svg class="i"><use href="#i-think"/></svg><span class="chip-label"></span>
+            </button>
+            <span class="spacer"></span>
+            <div class="anchor right">
+              <button id="model-button" class="model" type="button" aria-haspopup="menu" aria-expanded="false" title="Model and device">
+                <span id="model-name">MP-02</span><span id="model-sub"></span>
+                <svg class="i"><use href="#i-chevron"/></svg>
+              </button>
+              <div id="model-menu" class="menu" role="menu" aria-label="Model and device" hidden></div>
+            </div>
+            <button id="stop" class="round primary" type="button" title="Stop (Esc)" hidden>
+              <svg class="i"><use href="#i-stop"/></svg>
+            </button>
+            <button id="send" class="round primary" type="button" title="Send (Enter)" disabled>
+              <svg class="i"><use href="#i-up"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="note" hidden></div>
+      </footer>
+    </div>
+  </main>
+
+  <aside id="files" hidden>
+    <header>
+      <h2>Files</h2>
+      <span class="spacer"></span>
+      <button id="files-add" class="button small" type="button" title="Add a text file the model can read">Add file</button>
+      <button id="files-close" class="icon" type="button" title="Close">
+        <svg class="i"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <p class="hint">The model works in a private folder for this chat. These are its files.</p>
+    <div id="file-list"></div>
+    <div id="file-view" hidden>
+      <div class="file-bar">
+        <button id="file-back" class="button small" type="button">Back</button>
+        <span id="file-name"></span>
+        <span class="spacer"></span>
+        <button id="file-preview" class="button small" type="button" hidden>Preview</button>
+        <a id="file-download" class="button small" href="#">Download</a>
+      </div>
+      <pre id="file-text"></pre>
+      <iframe id="file-frame" title="Page preview" sandbox="allow-scripts" hidden></iframe>
+    </div>
+  </aside>
+</div>
+
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <nav id="tabs" role="tablist" aria-orientation="vertical" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <button type="button" role="tab" data-tab="models" aria-controls="tab-models"><svg class="i"><use href="#i-box"/></svg>Models</button>
+    <button type="button" role="tab" data-tab="discover" aria-controls="tab-discover"><svg class="i"><use href="#i-compass"/></svg>Discover</button>
+    <button type="button" role="tab" data-tab="runtime" aria-controls="tab-runtime"><svg class="i"><use href="#i-chip"/></svg>Runtime</button>
+    <button type="button" role="tab" data-tab="sandbox" aria-controls="tab-sandbox"><svg class="i"><use href="#i-shield"/></svg>Sandbox</button>
+    <button type="button" role="tab" data-tab="data" aria-controls="tab-data"><svg class="i"><use href="#i-data"/></svg>Training data</button>
+    <button type="button" role="tab" data-tab="general" aria-controls="tab-general"><svg class="i"><use href="#i-settings"/></svg>General</button>
+  </nav>
+  <div id="panels">
+    <button id="settings-close" class="icon" type="button" title="Close">
+      <svg class="i"><use href="#i-close"/></svg>
+    </button>
+
+    <section id="tab-models" class="panel" role="tabpanel">
+      <h3>Models</h3>
+      <p class="lead">The models on this computer. Get newer or older ones in Discover.</p>
+      <div id="model-list" class="group"></div>
+      <p id="models-home" class="hint"></p>
+    </section>
+
+    <section id="tab-discover" class="panel" role="tabpanel" hidden>
+      <h3>Discover</h3>
+      <p id="hub-text" class="lead"></p>
+      <div id="hub-list" class="group"></div>
+      <button id="hub-refresh" class="button small" type="button">Refresh the list</button>
+      <h4 id="hub-other-title">Other Manprot models</h4>
+      <div id="hub-other" class="group"></div>
+    </section>
+
+    <section id="tab-runtime" class="panel" role="tabpanel" hidden>
+      <h3>Runtime</h3>
+      <p class="lead">Where the model runs, and the engine that runs it.</p>
+      <div id="device-row" class="seg">
+        <button type="button" data-device="benchmark">Fastest (measured)</button>
+        <button type="button" data-device="gpu">GPU</button>
+        <button type="button" data-device="cpu">CPU</button>
+      </div>
+      <div id="device-list" class="group"></div>
+      <p id="device-text" class="hint"></p>
+      <p class="hint">The harness measures this computer once (number formats on the GPU, thread counts on the CPU) and keeps the fastest settings.</p>
+      <button id="benchmark" class="button small" type="button">Measure again</button>
+      <h4>Engine</h4>
+      <div id="engine-list" class="group"></div>
+    </section>
+
+    <section id="tab-sandbox" class="panel" role="tabpanel" hidden>
+      <h3>Sandbox</h3>
+      <p class="lead">Commands the model runs are shut inside a private folder made for each chat. The harness tries each of these in a fresh sandbox to see that it is stopped.</p>
+      <div id="sandbox-list" class="group"></div>
+      <div class="line">
+        <button id="sandbox-check" class="button small" type="button">Check again</button>
+        <span id="sandbox-when" class="hint"></span>
+      </div>
+      <h4>Limits</h4>
+      <div id="sandbox-limits" class="group"></div>
+      <h4>Outside the sandbox</h4>
+      <p class="hint first">Web search and page reading run in the harness itself. They fetch public pages only and cannot reach addresses on your network.</p>
+      <p id="sandbox-folder" class="hint"></p>
+    </section>
+
+    <section id="tab-data" class="panel" role="tabpanel" hidden>
+      <h3>Training data</h3>
+      <p class="lead">Turn your saved chats into a ZIP that the MP-02 trainer can read, with earlier versions, tool messages and ratings.</p>
+      <p class="hint first">Everything is processed on this computer. No AI service receives your chats. Workspace files and chat titles stay out of the ZIP. Disliked answers are kept for feedback and masked out of training.</p>
+      <p class="callout"><strong>Token IDs can be decoded.</strong> Automatic redaction can miss details, including file contents quoted in messages. Only send the ZIP if you can share all included conversations for training.</p>
+      <div id="dataset-result" role="status" hidden></div>
+      <div class="line">
+        <button id="dataset-create" class="button primary" type="button">Prepare ZIP</button>
+        <a id="dataset-save" class="button primary" hidden>Save ZIP</a>
+      </div>
+    </section>
+
+    <section id="tab-general" class="panel" role="tabpanel" hidden>
+      <h3>General</h3>
+      <h4>Reply length</h4>
+      <label class="field">Stop each reply after
+        <input id="set-budget" type="number" min="16" step="1" placeholder="no limit"> tokens
+      </label>
+      <p class="hint">Empty means no limit: the reply ends when the model finishes or its context is full.</p>
+      <h4>Appearance</h4>
+      <div id="theme-row" class="seg">
+        <button type="button" data-theme="dark">Dark</button>
+        <button type="button" data-theme="light">Light</button>
+      </div>
+      <h4>The model’s files</h4>
+      <p id="library-text" class="hint first"></p>
+      <button id="library-open" class="button small" type="button" hidden>Open folder</button>
+      <h4>Harness</h4>
+      <p id="home-text" class="hint first"></p>
+      <button id="quit" class="button small danger" type="button">Stop the harness</button>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="edit-dialog" aria-labelledby="edit-title">
+  <form id="edit-form">
+    <h2 id="edit-title">Edit prompt</h2>
+    <textarea id="edit-text" aria-label="Edited prompt" rows="6" maxlength="200000" required></textarea>
+    <p class="hint">This starts a new version here with a copy of the chat’s current files. The original conversation stays in Chats.</p>
+    <div class="actions">
+      <button id="edit-cancel" class="button text" type="button">Cancel</button>
+      <button id="edit-submit" class="button primary" type="submit" title="Ctrl + Enter">Send &amp; regenerate</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ask-dialog">
+  <form id="ask-form">
+    <p id="ask-text"></p>
+    <input id="ask-input" autocomplete="off">
+    <div class="actions">
+      <button id="ask-cancel" class="button text" type="button">Cancel</button>
+      <button class="button primary" type="submit">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <form method="dialog">
+    <h2 id="delete-title">Delete chat?</h2>
+    <p id="delete-details"></p>
+    <div class="actions">
+      <button value="cancel" class="button text" autofocus>Cancel</button>
+      <button value="delete" class="button danger">Delete</button>
+    </div>
+  </form>
+</dialog>
+<div id="context-menu" class="menu" role="menu" aria-label="Actions" popover="manual" hidden></div>
+<div id="toast" popover="manual" role="status" hidden></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
