@@ -46,7 +46,7 @@ jobs:
           cd "$env:RUNNER_TEMP\Manprot-Harness"
           .\runtime\python.exe -Bus -c "import torch, numpy, tokenizers, safetensors.torch, fastgen; print(torch.__version__)"
       - name: Check out verification scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
           sparse-checkout: tests
