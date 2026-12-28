@@ -1,5 +1,6 @@
 """First run in a disposable profile, including the public download and CPU inference."""
 import sys
+import time
 import desktop_smoke as ui
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -10,15 +11,27 @@ def fail(*args):
 QMessageBox.critical = fail
 app = ui.app = QApplication(['portable-smoke'])
 window = ui.window = ui.Window(sys.executable, ['--device', 'cpu', '--no-web', '--max-tokens', '32'])
+window.process.finished.connect(lambda code, status: print('Worker exit', code, status, flush=True))
 window.show()
 try:
     ui.until("document.querySelector('#get-model-text')?.textContent.includes('MP-02 40801')", 45)
     print('Default checkpoint offered', flush=True)
     ui.click('#get-model-button')
-    ui.until("""document.querySelector('#model-sub').textContent==='CPU' ||
-        document.querySelector('#get-model-status').textContent.includes('failed')""", 480)
-    assert ui.js("document.querySelector('#model-sub').textContent==='CPU'"), ui.js(
-        "document.querySelector('#get-model-status').textContent")
+    end = time.monotonic() + 480
+    last = None
+    while True:
+        status = ui.js("""['model-sub', 'get-model-status', 'toast'].map(
+            id => document.getElementById(id)?.textContent || '').join(' | ')""")
+        if status != last:
+            print(status, flush=True)
+            last = status
+        if status.startswith('CPU |'):
+            break
+        if 'failed' in status.lower() or 'could not' in status.lower() or time.monotonic() >= end:
+            raise RuntimeError(status)
+        if window.closing:
+            raise RuntimeError('Worker stopped before loading MP-02')
+        ui.wait(1000)
     print('Download verified and model loaded', flush=True)
     ui.js("const input=document.querySelector('#input'); input.value='What is the capital of France?'; input.dispatchEvent(new Event('input'))")
     ui.click('#send')

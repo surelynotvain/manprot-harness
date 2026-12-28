@@ -45,7 +45,19 @@ jobs:
         run: |
           cd "$env:RUNNER_TEMP\Manprot-Harness"
           .\runtime\python.exe -Bus -c "import torch, numpy, tokenizers, safetensors.torch, fastgen; print(torch.__version__)"
+      - name: Check out verification scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tests
       - name: Download MP-02 and generate a reply in the desktop app
         run: |
           cd "$env:RUNNER_TEMP\Manprot-Harness"
+          Copy-Item "$env:GITHUB_WORKSPACE/tests/portable_smoke.py" tests/
           .\runtime\python.exe -Bus tests/portable_smoke.py
+      - name: Diagnose model download and loading outside Qt
+        if: failure()
+        run: |
+          cd "$env:RUNNER_TEMP\Manprot-Harness"
+          Copy-Item "$env:GITHUB_WORKSPACE/tests/check_runtime.py" tests/
+          .\runtime\python.exe -Bus tests/check_runtime.py
