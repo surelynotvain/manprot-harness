@@ -7,26 +7,45 @@ jobs:
   portable:
     runs-on: windows-latest
     timeout-minutes: 18
-    steps:
-      - name: Verify published package and run the desktop
+    env:
+      QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+      PYTHONUTF8: '1'
+    defaults:
+      run:
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
-          PYTHONUTF8: '1'
+    steps:
+      - name: Download and verify Windows archive
+        timeout-minutes: 4
         run: |
           cd $env:RUNNER_TEMP
           $file = "Manprot-Harness-windows-x64.zip"
-          gh release download v1.0.0 --repo $env:GITHUB_REPOSITORY -p $file -p SHA256SUMS
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.0"
+          curl.exe -fsSL --retry 3 "$url/$file" -o $file
+          curl.exe -fsSL --retry 3 "$url/SHA256SUMS" -o SHA256SUMS
           $hash = (Get-FileHash $file).Hash.ToLower()
           if (!(Select-String -Quiet -SimpleMatch "$hash  $file" SHA256SUMS)) { throw "Checksum mismatch" }
-          tar -xf $file
-          cd Manprot-Harness
+      - name: Extract portable runtime
+        run: |
+          cd $env:RUNNER_TEMP
+          tar -xf Manprot-Harness-windows-x64.zip
+      - name: Start desktop executable
+        timeout-minutes: 2
+        run: |
+          cd "$env:RUNNER_TEMP\Manprot-Harness"
           $env:MANPROT_HARNESS_HOME = "$env:RUNNER_TEMP\test profile"
-          & '.\Manprot Harness.exe' --no-web
+          Start-Process '.\Manprot Harness.exe' -ArgumentList '--no-web'
           Start-Sleep -Seconds 15
           if (!(Test-Path "$env:MANPROT_HARNESS_HOME\desktop-launcher.txt")) { throw "Launcher failed" }
           Get-Process pythonw | Where-Object Path -eq "$pwd\runtime\pythonw.exe" | Stop-Process
+      - name: Test Windows paths and file isolation
+        run: |
+          cd "$env:RUNNER_TEMP\Manprot-Harness"
           .\runtime\python.exe -Bs tests/test_portable.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Import packaged inference libraries
+        run: |
+          cd "$env:RUNNER_TEMP\Manprot-Harness"
+          .\runtime\python.exe -Bus -c "import torch, numpy, tokenizers, safetensors.torch, fastgen; print(torch.__version__)"
+      - name: Download MP-02 and generate a reply in the desktop app
+        run: |
+          cd "$env:RUNNER_TEMP\Manprot-Harness"
           .\runtime\python.exe -Bus tests/portable_smoke.py
