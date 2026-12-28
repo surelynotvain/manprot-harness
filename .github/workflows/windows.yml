@@ -19,7 +19,7 @@ jobs:
         run: |
           cd $env:RUNNER_TEMP
           $file = "Manprot-Harness-windows-x64.zip"
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.0"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.1"
           curl.exe -fsSL --retry 3 "$url/$file" -o $file
           curl.exe -fsSL --retry 3 "$url/SHA256SUMS" -o SHA256SUMS
           $hash = (Get-FileHash $file).Hash.ToLower()
@@ -49,3 +49,8 @@ jobs:
         run: |
           cd "$env:RUNNER_TEMP\Manprot-Harness"
           .\runtime\python.exe -Bus tests/portable_smoke.py
+      - name: Verify download and CPU loading outside Qt
+        if: failure()
+        run: |
+          cd "$env:RUNNER_TEMP\Manprot-Harness"
+          .\runtime\python.exe -Bus tests/check_runtime.py
