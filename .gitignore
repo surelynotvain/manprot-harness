@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+runtime/
+dist/
+build/
+.env
+*.pt
+*.safetensors
+*.zip
+*.tar.gz
+*.log
+*.jsonl

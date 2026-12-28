@@ -1,0 +1,32 @@
+name: Windows portable smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - name: Verify published package and run the desktop
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+          PYTHONUTF8: '1'
+        run: |
+          cd $env:RUNNER_TEMP
+          $file = "Manprot-Harness-windows-x64.zip"
+          gh release download v1.0.0 --repo $env:GITHUB_REPOSITORY -p $file -p SHA256SUMS
+          $hash = (Get-FileHash $file).Hash.ToLower()
+          if (!(Select-String -Quiet -SimpleMatch "$hash  $file" SHA256SUMS)) { throw "Checksum mismatch" }
+          tar -xf $file
+          cd Manprot-Harness
+          $env:MANPROT_HARNESS_HOME = "$env:RUNNER_TEMP\test profile"
+          & '.\Manprot Harness.exe' --no-web
+          Start-Sleep -Seconds 15
+          if (!(Test-Path "$env:MANPROT_HARNESS_HOME\desktop-launcher.txt")) { throw "Launcher failed" }
+          Get-Process pythonw | Where-Object Path -eq "$pwd\runtime\pythonw.exe" | Stop-Process
+          .\runtime\python.exe -Bs tests/test_portable.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\runtime\python.exe -Bus tests/portable_smoke.py
