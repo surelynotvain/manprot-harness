@@ -19,7 +19,7 @@ jobs:
         run: |
           cd $env:RUNNER_TEMP
           $file = "Manprot-Harness-windows-x64.zip"
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.0"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.1"
           curl.exe -fsSL --retry 3 "$url/$file" -o $file
           curl.exe -fsSL --retry 3 "$url/SHA256SUMS" -o SHA256SUMS
           $hash = (Get-FileHash $file).Hash.ToLower()
@@ -45,22 +45,12 @@ jobs:
         run: |
           cd "$env:RUNNER_TEMP\Manprot-Harness"
           .\runtime\python.exe -Bus -c "import torch, numpy, tokenizers, safetensors.torch, fastgen; print(torch.__version__)"
-      - name: Check out verification scripts
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout: tests
       - name: Download MP-02 and generate a reply in the desktop app
         run: |
           cd "$env:RUNNER_TEMP\Manprot-Harness"
-          Copy-Item "$env:GITHUB_WORKSPACE/tests/portable_smoke.py" tests/
-          if ($env:GITHUB_REF_NAME -ne 'main') {
-            Copy-Item "$env:GITHUB_WORKSPACE/desktop_worker.py" .
-          }
           .\runtime\python.exe -Bus tests/portable_smoke.py
       - name: Verify download and CPU loading outside Qt
         if: failure()
         run: |
           cd "$env:RUNNER_TEMP\Manprot-Harness"
-          Copy-Item "$env:GITHUB_WORKSPACE/tests/check_runtime.py" tests/
           .\runtime\python.exe -Bus tests/check_runtime.py
