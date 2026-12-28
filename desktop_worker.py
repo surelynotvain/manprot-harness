@@ -48,6 +48,13 @@ def run(args):
             pipe.write(line)
             pipe.flush()
 
+    if sys.platform == 'win32':
+        # Load the native CPU runtime before the main thread blocks on the
+        # Windows CRT stdin pipe. Model weights still load on the worker.
+        import menro.model
+        import safetensors.torch
+        import tokenizers
+
     app = App(args, None, None, configure(args))
     events = None
 

@@ -50,13 +50,17 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: tests
-      - name: Verify download and CPU loading outside Qt
-        run: |
-          cd "$env:RUNNER_TEMP\Manprot-Harness"
-          Copy-Item "$env:GITHUB_WORKSPACE/tests/check_runtime.py" tests/
-          .\runtime\python.exe -Bus tests/check_runtime.py
       - name: Download MP-02 and generate a reply in the desktop app
         run: |
           cd "$env:RUNNER_TEMP\Manprot-Harness"
           Copy-Item "$env:GITHUB_WORKSPACE/tests/portable_smoke.py" tests/
+          if ($env:GITHUB_REF_NAME -ne 'main') {
+            Copy-Item "$env:GITHUB_WORKSPACE/desktop_worker.py" .
+          }
           .\runtime\python.exe -Bus tests/portable_smoke.py
+      - name: Verify download and CPU loading outside Qt
+        if: failure()
+        run: |
+          cd "$env:RUNNER_TEMP\Manprot-Harness"
+          Copy-Item "$env:GITHUB_WORKSPACE/tests/check_runtime.py" tests/
+          .\runtime\python.exe -Bus tests/check_runtime.py
