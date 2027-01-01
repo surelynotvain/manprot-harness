@@ -82,8 +82,9 @@ export function toggleFiles(show) {
   $('files').hidden = !show;
   $('app').classList.toggle('with-files', show);
   $('files-button').setAttribute('aria-pressed', String(show));
-  if (show) { closeFile(); countFiles(); }
+  if (show) { fire('files-open'); closeFile(); countFiles(); }
 }
+on('files', toggleFiles);
 $('files-button').addEventListener('click', () => toggleFiles($('files').hidden));
 $('files-close').addEventListener('click', () => toggleFiles(false));
 on('open-file', (path) => {       // from a step in the chat

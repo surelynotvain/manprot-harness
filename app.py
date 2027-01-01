@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 import platform
 import secrets
+import sys
 import tempfile
 import threading
 import time
@@ -31,7 +32,10 @@ import model_store
 from providers import HarnessError
 from sandbox import HarnessSandbox, LIMITS, scratch
 from sandbox_check import check_sandbox
+import library
 import sessions as S
+from story import LENGTHS, MOVES
+import testground
 from transcript import Hub
 
 
@@ -47,6 +51,45 @@ class Revision:
     prompt: str
 
 
+@dataclass(frozen=True)
+class Move:
+    """What the player does next in a story: do, say, story or guide with a text, or continue or retry."""
+    session: str
+    kind: str
+    text: str = ''
+
+    @property
+    def prompt(self) -> str:
+        return self.text
+
+
+# What the settings window changes, with the value it starts with and what it may be.
+PREFERENCES = {
+    'send': ('enter', ('enter', 'ctrl')),               # the key that sends a message
+    'size': ('normal', ('small', 'normal', 'large')),   # of the text
+    'resume': (False, (False, True)),                   # open the last chat at start
+    'autoload': (True, (False, True)),                  # load the model at start
+    'web': (True, (False, True)),                       # of new chats, like the next two
+    'memory': ('1', ('off', '1', 'all')),
+    'budget': (None, None),
+    'blur': (False, (False, True)),                     # the names of adventures
+    'length': ('medium', tuple(LENGTHS)),               # of a story's parts
+    'world': (False, (False, True)),                    # the persistent world
+    'linux': (False, (False, True)),                    # commands run in the model's own Linux
+    'linux_size': (8, testground.SIZES),                # GB of disk for it, of memory for one command, and its internet
+    'linux_memory': (2, testground.MEMORY),
+    'linux_net': (False, (False, True)),
+}
+
+
+def valid_budget(budget) -> bool:
+    return budget is None or type(budget) is int and 16 <= budget <= 1_000_000
+
+
+def complete(release: Path) -> bool:
+    return release.is_file() or (release / 'model.safetensors').is_file()
+
+
 class App:
     def __init__(self, args, server, token, prefs):
         self.args, self.server, self.token, self.prefs = args, server, token, prefs
@@ -57,12 +100,15 @@ class App:
         self.catalog = SessionCatalog()
         self.state_lock = threading.Lock()      # states reach the page in the order they were read
         self.pending = threading.Condition()
-        self.queued: deque[str | Revision] = deque()
+        self.queued: deque[str | Revision | Move] = deque()
         self.model_job = None
         self.model_activity = ''
+        self.model_next = None                  # what to load after the load that is being canceled
+        self.settled = args.release             # the last model that loaded, and the chat that was open when it was left
+        self.left = ''
         self.worker_thread = None
         self.work = threading.Lock()            # protects the chat and its workspace, not model startup
-        self.running = ''                       # '', 'prompt', 'switch' or 'task'
+        self.running = ''                       # '', 'prompt' or 'task'
         self.question = None
         self.download = None
         self.export = None
@@ -73,21 +119,55 @@ class App:
         self.check_thread = None
         self.engine = runtime_facts()
         self.chat = Chat(args, self.emit, self.ask, self.changed)
+        self.chat.dev = prefs.get('dev') is True
         self.chat.on_reply = lambda index: self.hub.actions(self.chat.session, index)
         self.chat.replay_limit = None
+        self.chat.stage = self.hub
+        self.linux = testground.TestGround(self.linux_changed)
+        self.follow_prefs()
         self.chat.announce_setup = False        # the UI shows the chat, device and runtime measurements
+
+    # ---- preferences -------------------------------------------------------------------------------------------------
+    def pref(self, key):
+        default, allowed = PREFERENCES[key]
+        value = self.prefs.get(key, default)
+        fits = valid_budget(value) if allowed is None else any(value == option and type(value) is type(option) for option in allowed)
+        return value if fits else default
+
+    def follow_prefs(self):
+        self.chat.length = self.pref('length')
+        self.chat.persistent = self.chat.dev and self.pref('world')
+        self.linux.memory, self.linux.internet = self.pref('linux_memory'), self.pref('linux_net')
+        if not self.running:                    # a reply that is being written keeps what it began with
+            self.chat.use_linux(self.linux if self.chat.dev and self.pref('linux') and self.linux.ready else None)
+
+    def linux_changed(self):
+        if not self.linux.busy:
+            self.follow_prefs()
+        self.changed()
+
+    def fresh_chat(self, story=False):
+        """An empty chat as the settings want it, or the start of an adventure."""
+        self.chat.new_session(mode='dungeon' if story else 'chat')      # first: it saves the chat that is left, with its own choices
+        self.use_defaults()
+        self.hub.emit('clear')
+
+    def use_defaults(self):
+        chat = self.chat
+        chat.web, chat.memory, chat.budget = self.args.web and self.pref('web'), self.pref('memory'), self.pref('budget')
+        if chat.sandbox:
+            chat.sandbox.public_web = chat.web and chat.task is None and chat.interaction != 'dungeon'
 
     # ---- state -------------------------------------------------------------------------------------------------------
     def installed(self) -> bool:
-        release = self.args.release
-        return release.is_file() or (release / 'model.safetensors').is_file()
+        return complete(self.args.release)
 
     def state(self) -> dict:
         chat, local = self.chat, self.chat.local
         session = chat.session
         question = self.question
         models = model_store.rows(self.args.release)
-        label = next((row['label'] for row in models if row['name'] == self.args.release.name), chat.model_name)
+        label = next((row['label'] for row in models if row['path'] == str(self.args.release) or row['name'] == self.args.release.name), chat.model_name)
         return {
             'busy': 'Preparing dataset' if self.running == 'task' else chat.busy or self.model_activity,
             'running': self.running,
@@ -95,6 +175,7 @@ class App:
             'queued': self.pending_messages(),
             'model': {
                 'activity': self.model_activity,
+                'canceling': chat.halt.is_set(),
                 'name': chat.model_name, 'label': label if chat.provider == 'local' else chat.model_name,
                 'provider': chat.provider, 'installed': self.installed(),
                 'ready': local is not None, 'device': local.device_label() if local else '',
@@ -104,9 +185,13 @@ class App:
                 'format': local.FORMAT_NAMES[local.format] if local else '',
                 'context': local.network.c.context if local else None,
                 'path': str(self.args.release),
-                'thinking': (model_store.entry(chat.model_name) or {}).get('thinking') if chat.provider == 'local' else None,
+                'thinking': model_store.thinking(chat.model_name, self.args.release) if chat.provider == 'local' else None,
             },
             'device': self.args.device,
+            'dev': chat.dev,
+            'prefs': {key: self.pref(key) for key in PREFERENCES},
+            'story': chat.story_state(),
+            'linux': self.linux.state(),
             'settings': {**chat.settings(), 'web': bool(chat.sandbox and chat.sandbox.public_web)},
             'thinking_note': chat.thinking_note().strip(),
             'session': {'id': session.id if session else '',
@@ -142,7 +227,7 @@ class App:
 
     def pending_messages(self):
         with self.pending:
-            return [item.prompt if isinstance(item, Revision) else item for item in self.queued]
+            return [item if isinstance(item, str) else item.prompt for item in self.queued]
 
     @contextmanager
     def edit_chat(self):
@@ -151,14 +236,10 @@ class App:
                 raise HarnessError('Wait for the reply to finish, or stop it first.')
             if self.running == 'task':
                 raise HarnessError('The dataset is being prepared. Try again when it is ready.')
-            if self.running == 'switch':
-                raise HarnessError('Switching models. Try again when the new chat opens.')
             raise HarnessError('The chat is being updated. Try again in a moment.')
         try:
             if self.queued:
                 raise HarnessError('A message is queued. Press Stop to cancel it first.')
-            if self.model_activity == 'Switching':
-                raise HarnessError('Switching models. Try again when the new chat opens.')
             yield
         finally:
             self.work.release()
@@ -171,11 +252,14 @@ class App:
 
     def prepare_model(self, activity, job):
         with self.pending:
-            if self.model_job is not None:
+            if self.model_job is None:
+                self.model_activity, self.model_job = activity, job
+                self.pending.notify()
+            elif self.model_activity == activity == 'Loading':      # another model was chosen: stop loading this one
+                self.model_next = job
+                self.chat.halt.set()
+            else:
                 raise HarnessError('Model setup is already in progress.')
-            self.model_activity = activity
-            self.model_job = job
-            self.pending.notify()
         self.changed()
 
     # ---- worker ------------------------------------------------------------------------------------------------------
@@ -186,29 +270,26 @@ class App:
                 if self.stopping:
                     return
                 setup = self.model_job
-            # Loading weights and measuring speed use the inference worker, never the chat.
-            # An explicit model switch is different because it also opens a fresh workspace.
+            # Loading weights and measuring speed use the inference worker, never the chat: other chats can be opened meanwhile.
             if setup:
-                switch = self.model_activity == 'Switching'
-                if switch:
-                    self.work.acquire()
-                    self.running = 'switch'
+                canceled = False
                 try:
                     self.changed()
                     setup()
+                except Interrupted:
+                    canceled = True                     # by the person, who sees it on the page
                 except Exception as error:
                     self.notice(str(error) if isinstance(error, HarnessError) else
                                 f'Could not prepare the model: {load_problem(error)}.')
                 finally:
                     with self.pending:
-                        self.model_job = None
-                        self.model_activity = ''
-                    if switch:
-                        self.running = ''
-                        self.work.release()
+                        self.model_job, self.model_next = self.model_next, None
+                        self.model_activity = 'Loading' if self.model_job else ''
+                        canceled = canceled or self.chat.halt.is_set()          # it may come when loading is just done
+                        self.chat.halt.clear()
+                if canceled:
+                    self.unload()                       # what was read so far
                 self.changed()
-                if switch:
-                    self.hub.send({'op': 'sessions'})
                 continue
             with self.work:
                 with self.pending:
@@ -217,6 +298,7 @@ class App:
                     job = self.queued.popleft()
                     # Reset before publishing the running job, under the same lock as Stop.
                     self.chat.cancel.clear()
+                    self.follow_prefs()
                     self.running = 'prompt'
                 self.changed()
                 before, started, pace = self.chat.generated, time.monotonic(), self.pace()
@@ -225,6 +307,8 @@ class App:
                         if self.chat.session.id != job.session:
                             raise HarnessError('This chat has changed. Try again.')
                         self.chat.regenerate(job.index, job.prompt)
+                    elif isinstance(job, Move):
+                        self.play(job)
                     else:
                         self.chat.handle(job)
                 except Interrupted:
@@ -246,6 +330,17 @@ class App:
             if self.chat.closed and not self.stopping:
                 self.quit()
                 return
+
+    def play(self, move):
+        """The next part of the story. When it is stopped or fails, the story is as before and the text goes back to its box."""
+        try:
+            if self.chat.session.id != move.session:
+                raise HarnessError('Another chat is open now.')
+            self.chat.play(move.kind, move.text)
+        except Exception as error:
+            self.hub.send({'op': 'unsent', 'queued': [move.text] if move.text else [], 'kind': move.kind})
+            if not isinstance(error, Interrupted):
+                self.notice(str(error) if isinstance(error, HarnessError) else f'{type(error).__name__}: {error}')
 
     def pace(self):
         """Tokens the local model has written, and the seconds that took, so a reply's own speed can be shown."""
@@ -269,7 +364,8 @@ class App:
         routes = {'/api/send': self.send, '/api/stop': self.stop, '/api/answer': self.answer,
                   '/api/settings': self.settings, '/api/session': self.session, '/api/model': self.model,
                   '/api/sandbox': self.sandbox, '/api/upload': self.upload, '/api/quit': self.quit,
-                  '/api/reply': self.reply, '/api/dataset': self.dataset}
+                  '/api/reply': self.reply, '/api/dataset': self.dataset, '/api/story': self.story,
+                  '/api/linux': self.linux_space}
         if path not in routes or not isinstance(body, dict):
             raise HarnessError('Unknown request.')
         return routes[path](body)
@@ -345,6 +441,39 @@ class App:
         self.queue_prompt(text)
         return {}
 
+    def story(self, body):
+        chat, action = self.chat, body.get('action')
+        if chat.interaction != 'dungeon' or chat.session.id != body.get('session'):
+            raise HarnessError('Another chat is open now. Try again.')
+        if action == 'move':
+            kind, text = body.get('kind'), str(body.get('text', '')).strip()
+            if kind not in (*MOVES, 'continue', 'retry'):
+                raise HarnessError('Unknown move.')
+            if kind in MOVES and not text:
+                raise HarnessError('Write what you do first.')
+            if len(text) > 20_000:
+                raise HarnessError('That text is too long.')
+            if not self.installed() and chat.provider == 'local':
+                raise HarnessError(f'Download {chat.model_name} first.')
+            self.queue_prompt(Move(chat.session.id, kind, text))
+            return {}
+        with self.edit_chat():
+            if action == 'begin':
+                chat.begin_story(str(body.get('text', ''))[:20_000])
+                self.hub.send({'op': 'sessions'})
+            elif action == 'edit':
+                chat.edit_story(body.get('index'), body.get('text'))
+            elif action == 'erase':
+                chat.erase_story()
+            elif action == 'notes':
+                chat.note_story(body.get('text'))
+            elif action == 'world':
+                chat.set_world(body.get('world'))
+            else:
+                raise HarnessError('Unknown action.')
+        self.changed()
+        return {}
+
     def stop(self, body):
         with self.pending:
             dropped = self.pending_messages()
@@ -365,12 +494,38 @@ class App:
 
     def settings(self, body):
         chat = self.chat
+        if 'prefs' in body:
+            self.change_prefs(body['prefs'])
+        if 'soul' in body:
+            text = body['soul']
+            if text is not None and (not isinstance(text, str) or len(text) > library.CORE_CHARS):
+                raise HarnessError(f'Keep this under {library.CORE_CHARS:,} characters, so the model can read all of it.')
+            (library.folder() / 'Soul.md').write_text(library.DEFAULTS['Soul.md'] if text is None else text.strip() + '\n', encoding='utf-8')
+        if 'dev' in body:
+            self.prefs['dev'] = chat.dev = body['dev'] is True
+            save_prefs(self.prefs)
+            self.follow_prefs()
+            if not chat.dev and chat.interaction == 'dungeon' and not self.running:
+                with self.leave_chat():                 # its list is hidden now, so the story closes too
+                    self.fresh_chat()
+                self.hub.send({'op': 'sessions'})
+            elif not chat.dev and chat.interaction != 'chat' and not chat.session.data['transcript']:
+                body = {**body, 'mode': 'chat'}         # a chat that was begun in another mode stays in it
+        if not body.keys() - {'dev', 'prefs', 'soul'}:
+            self.changed()
+            return {}
         with self.edit_chat():
             if 'mode' in body:
+                if body['mode'] == 'agent' and not chat.dev:
+                    raise HarnessError('Agent is part of Developer mode. Turn it on in Settings, under Developer.')
+                if body['mode'] not in ('chat', 'agent') or chat.interaction == 'dungeon':
+                    raise HarnessError('Adventures have their own list. Open Dungeon in the sidebar.')
                 chat.set_interaction(body['mode'])
             if 'effort' in body:
                 if body['effort'] not in MODES:
                     raise HarnessError('Thinking is off, low or medium.')
+                if body['effort'] != 'off' and not chat.dev:
+                    raise HarnessError('Thinking is part of Developer mode. Turn it on in Settings, under Developer.')
                 chat.mode = body['effort']
             if 'memory' in body:
                 if body['memory'] not in ('off', '1', 'all'):
@@ -378,15 +533,47 @@ class App:
                 chat.memory = body['memory']
                 chat._retain()
             if 'budget' in body:
-                budget = body['budget']
-                if budget is not None and not (isinstance(budget, int) and 16 <= budget <= 1_000_000):
+                if not valid_budget(body['budget']):
                     raise HarnessError('The reply cap is a number of tokens from 16 up, or empty for no cap.')
-                chat.budget = budget
+                chat.budget = body['budget']
             if 'web' in body:
                 chat.web = bool(body['web'])
                 chat.sandbox.public_web = chat.web and chat.task is None and chat.interaction != 'dungeon'
         self.changed()
         return {}
+
+    def change_prefs(self, changes):
+        """Settings that hold for every chat. Those for new chats also reach an open chat that is still empty."""
+        if not isinstance(changes, dict) or not changes or changes.keys() - PREFERENCES.keys():
+            raise HarnessError('Unknown setting.')
+        before = dict(self.prefs)
+        self.prefs.update(changes)
+        if wrong := [key for key in changes if self.pref(key) != changes[key] or type(self.pref(key)) is not type(changes[key])]:
+            self.prefs.clear()
+            self.prefs.update(before)
+            raise HarnessError('The reply cap is a number of tokens from 16 up, or empty for no cap.' if wrong == ['budget']
+                               else 'That setting cannot have this value.')
+        save_prefs(self.prefs)
+        self.follow_prefs()
+        chat = self.chat
+        if changes.keys() & {'web', 'memory', 'budget'} and chat.interaction == 'chat' and not chat.session.data['transcript'] and not self.queued:
+            self.use_defaults()
+
+    @contextmanager
+    def leave_chat(self):
+        """edit_chat for opening another chat. Messages that still wait for the model go back to the message box."""
+        with self.pending:
+            waiting = list(self.queued) if self.model_job is not None and not self.running else []
+            if waiting:
+                self.queued.clear()
+        try:
+            with self.edit_chat():
+                yield [item if isinstance(item, str) else item.prompt for item in waiting]
+        except Exception:
+            with self.pending:
+                self.queued.extendleft(reversed(waiting))
+                self.pending.notify()
+            raise
 
     def session(self, body):
         action, key = body.get('action'), str(body.get('id', ''))
@@ -421,14 +608,23 @@ class App:
             return {}
 
         def new():
-            chat.new_session()
-            self.hub.emit('clear')
+            if body.get('story') and not chat.dev:
+                raise HarnessError('Dungeon is part of Developer mode. Turn it on in Settings, under Developer.')
+            self.fresh_chat(story=body.get('story') is True)
+
+        def clear():
+            groups = [rows for rows in self.catalog.groups().values() if rows[0]['story'] is (body.get('story') is True)]
+            if len(groups) != body.get('count'):
+                raise HarnessError('The list has changed. Check it before deleting.')
+            if any(row['id'] == chat.session.id for rows in groups for row in rows):
+                self.fresh_chat(story=body.get('story') is True)
+            for rows in groups:
+                for row in reversed(rows):
+                    S.Session.load(S.SESSIONS / (row['id'] + '.json')).delete()
+                (S.HOME / 'versions' / rows[0]['family']).unlink(missing_ok=True)
 
         def open_():
-            target = S.Session.load(S.SESSIONS / f'{key}.json')
-            if chat.session and chat.session.family == target.family:
-                return
-            chat.resume(target.selected_version())
+            chat.resume(S.Session.load(S.SESSIONS / f'{key}.json').selected_version())
 
         def delete():
             target = S.Session.load(S.SESSIONS / f'{key}.json')
@@ -436,20 +632,22 @@ class App:
             if len(members) != body.get('count', 1):
                 raise HarnessError('The versions of this chat have changed. Check them before deleting.')
             if chat.session and chat.session.family == target.family:
-                new()
+                self.fresh_chat(story=S.is_story(target.data))
             for row in reversed(members):
                 S.Session.load(S.SESSIONS / (row['id'] + '.json')).delete()
             (S.HOME / 'versions' / target.family).unlink(missing_ok=True)
 
-        jobs = {'new': new, 'reset': new, 'open': open_, 'delete': delete}
+        jobs = {'new': new, 'reset': new, 'open': open_, 'delete': delete, 'clear': clear}
         if action not in jobs:
             raise HarnessError('Unknown action.')
-        with self.edit_chat():
+        if action == 'open' and chat.session and chat.session.family == S.Session.load(S.SESSIONS / f'{key}.json').family:
+            return {}
+        with self.edit_chat() if action in ('delete', 'clear') else self.leave_chat() as waiting:
             jobs[action]()
             self.hub.emit('end')
         self.changed()
         self.hub.send({'op': 'sessions'})
-        return {}
+        return {'queued': waiting or []}
 
     def model(self, body):
         action, chat = body.get('action'), self.chat
@@ -467,10 +665,14 @@ class App:
                 self.download.cancel()
         elif action == 'use':
             folder = model_store.locate(name)
+            if folder is None and self.installed() and name == model_store.name_of(self.args.release):
+                folder = self.args.release       # started with --release from some other place
             if folder is None:
                 raise HarnessError(f'Download {name} first.')
-            with self.edit_chat():
-                self.prepare_model('Switching', lambda: self.use(folder))
+            with self.leave_chat() as waiting:
+                self.switch(folder)
+            self.changed()
+            return {'queued': waiting}
         elif action == 'remove':
             folder = model_store.locate(name)
             if self.download and self.download.state == 'running' and self.download.name == name:
@@ -480,12 +682,14 @@ class App:
             model_store.remove(name)
             if self.download and self.download.name == name:
                 self.download = None
+        elif action == 'unload':
+            self.unload_model()
         elif action in ('device', 'benchmark'):
             device = 'benchmark' if action == 'benchmark' else body.get('device')
             if device not in ('benchmark', 'gpu', 'cpu'):
                 raise HarnessError('Choose automatic, GPU or CPU.')
             with self.edit_chat():
-                self.prepare_model('Tuning', lambda: self.set_device(device, fresh=action == 'benchmark'))
+                self.prepare_model('Testing this computer’s speed', lambda: self.set_device(device, fresh=action == 'benchmark'))
         else:
             raise HarnessError('Unknown action.')
         self.changed()
@@ -495,6 +699,27 @@ class App:
         if body.get('action') != 'check':
             raise HarnessError('Unknown action.')
         self.check_sandbox()
+        return {}
+
+    def linux_space(self, body):
+        action, size = body.get('action'), body.get('size')
+        if action == 'cancel':
+            self.linux.cancel()
+            return {}
+        if not self.chat.dev:
+            raise HarnessError('This is part of Developer mode. Turn it on in Settings, under Developer.')
+        if self.running and self.chat.linux:
+            raise HarnessError('Wait until the reply is finished, or stop it.')
+        if action == 'setup':
+            self.linux.setup(size)
+        elif action == 'resize':
+            self.linux.resize(size)
+        elif action == 'remove':
+            self.linux.remove()
+        else:
+            raise HarnessError('Unknown action.')
+        self.change_prefs({'linux': False} if action == 'remove' else {'linux_size': size, **({'linux': True} if action == 'setup' else {})})
+        self.changed()
         return {}
 
     def check_sandbox(self):
@@ -526,7 +751,8 @@ class App:
             # Nothing is loaded yet: start the model that was just fetched, if it is the chosen one or the chosen one is absent.
             if folder and self.chat.local is None and (folder == self.args.release or not self.installed()):
                 if not self.model_job:
-                    self.prepare_model('Loading', lambda: self.use(folder, fresh_session=False))
+                    self.args.release = folder
+                    self.prepare_model('Loading', lambda: self.use(folder))
         elif download and download.state == 'failed':
             self.notice(f'The download failed: {download.error}')
         self.changed()
@@ -534,40 +760,93 @@ class App:
     def load(self):
         if self.installed():
             self.chat.load_local()
+            self.finish_load()
+
+    def finish_load(self):
+        if self.chat.halt.is_set():             # canceled when it was just done
+            raise Interrupted()
+        self.settled = self.args.release
 
     def unload(self):
         chat = self.chat
         old, chat.local = chat.local, None
         if chat.backend is old:
             chat.backend = None
-        if old is not None:
-            torch = old.torch
-            del old
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+        torch = old.torch if old is not None else sys.modules.get('torch')
+        del old
+        gc.collect()
+        if torch is not None and torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
-    def use(self, folder: Path, fresh_session=True):
-        chat = self.chat
-        if chat.local is not None and self.args.release == folder:
+    def drop_load(self):
+        """Stop the load that is going on. This comes before args.release names another model, or that load could pick it up."""
+        with self.pending:
+            if self.model_job is not None:
+                self.model_next = None
+                self.chat.halt.set()
+
+    def unload_model(self):
+        """Free the memory of the model, or stop loading one. After a wrong click, the model and the chat from before come back."""
+        chat, back = self.chat, self.settled
+        if self.model_activity != 'Loading':
+            if self.model_job is not None:
+                raise HarnessError('This computer is being measured. Try again when it is done.')
+            with self.edit_chat():
+                self.unload()
             return
-        previous = self.args.release
+        self.drop_load()
+        if back == self.args.release or not complete(back):     # nothing to go back to: no model is loaded until the next message
+            return
+        self.args.release = back
+        self.prepare_model('Loading', lambda: self.use(back))
+        if self.left and not chat.session.data['transcript'] and not self.queued:
+            with self.edit_chat():
+                chat.resume(S.Session.load(S.SESSIONS / f'{self.left}.json').selected_version())
+                self.hub.emit('end')
+            self.hub.send({'op': 'sessions'})
+
+    def switch(self, folder: Path):
+        """Open a new chat with this model at once, and load the model behind it. A model that is still loading is dropped."""
+        chat, same = self.chat, self.args.release == folder
+        story = chat.interaction == 'dungeon'           # a story goes on with the new model; a chat starts anew
+        if same and (chat.local is not None or self.model_activity == 'Loading'):
+            if chat.provider != 'local':
+                chat.switch_provider(chat.local)
+            return
+        if self.model_job is not None and self.model_activity != 'Loading':
+            raise HarnessError('This computer is being measured. Try again when it is done.')
+        if same:
+            self.prepare_model('Loading', self.load)
+            return
+        self.left = chat.session.id if chat.session.data['transcript'] and not story else ''
+        self.drop_load()
         self.unload()                           # first, so two models are never in memory at once
         self.args.release = folder
+        if story:
+            chat.backend = None
+        else:
+            chat.switch_provider(None)
+        self.prepare_model('Loading', lambda: self.use(folder))
+        self.hub.send({'op': 'sessions'})
+
+    def use(self, folder: Path):
+        """Load this model. If that fails, the last one that worked is loaded again."""
+        chat, previous = self.chat, self.settled
         try:
             chat.load_local()
+            self.finish_load()
+        except Interrupted:
+            raise
         except Exception as error:              # e.g. a checkpoint this engine cannot build: go back to the last model
-            self.args.release = previous
             self.unload()
-            back = previous != folder and self.installed()
+            back = previous != folder and complete(previous)
             if back:
+                self.args.release = previous
                 chat.load_local()
-            raise HarnessError(f'{folder.name} could not be loaded: {load_problem(error)}.'
+            raise HarnessError(f'{model_store.name_of(folder)} could not be loaded: {load_problem(error)}.'
                                + (f' {chat.model_name} is in use again.' if back else '')) from None
-        self.prefs['model'] = folder.name
+        self.prefs['model'] = model_store.name_of(folder)
         save_prefs(self.prefs)
-        if fresh_session:
-            chat.switch_provider(chat.local)
 
     def set_device(self, device, fresh=False):
         chat, local = self.chat, self.chat.local
@@ -621,6 +900,20 @@ class App:
                                  if name not in HAS_BUTTON]}
         if url.path == '/api/sessions':
             return {'sessions': self.catalog.rows(self.chat.session.id)}
+        if url.path == '/api/soul':
+            try:
+                text = (library.folder() / 'Soul.md').read_text(encoding='utf-8')
+            except (OSError, UnicodeError):
+                text = ''
+            return {'text': text, 'limit': library.CORE_CHARS}
+        if url.path == '/api/data':
+            groups = self.catalog.groups()
+            stories = {family for family, rows in groups.items() if rows[0]['story']}
+            size = {True: 0, False: 0}
+            for family, rows in groups.items():
+                for row in rows:
+                    size[family in stories] += disk_use(S.SESSIONS / (row['id'] + '.json')) + disk_use(S.WORKSPACES / row['id'])
+            return {'chats': len(groups) - len(stories), 'stories': len(stories), 'chat_bytes': size[False], 'story_bytes': size[True]}
         key = query.get('key', [''])[0]
         if url.path == '/api/files':
             return self.files(key)
@@ -665,6 +958,7 @@ class App:
         self.chat.cancel.set()
         if self.download:
             self.download.cancel()
+        self.linux.close()
         self.hub.shutdown()
         if self.worker_thread:
             self.worker_thread.join(timeout=5)
@@ -674,6 +968,14 @@ class App:
         if self.check_thread is not None:
             # The self-check removes its temporary sandbox and canary in its finally block.
             self.check_thread.join(timeout=6)
+
+
+def disk_use(path: Path) -> int:
+    if path.is_symlink() or not path.exists():
+        return 0
+    if path.is_file():
+        return path.stat().st_size
+    return sum(file.lstat().st_size for file in path.rglob('*') if not file.is_symlink() and file.is_file())
 
 
 def load_problem(error: Exception) -> str:
@@ -728,8 +1030,11 @@ def configure(args):
 
 
 def start(app):
-    app.chat.start(cont=app.args.cont)
-    if app.installed():
+    app.use_defaults()
+    if app.args.memory != '1' or app.args.max_tokens:          # given on the command line
+        app.chat.memory, app.chat.budget = app.args.memory, app.args.max_tokens
+    app.chat.start(cont=app.args.cont or app.pref('resume'))
+    if app.installed() and app.pref('autoload'):
         app.prepare_model('Loading', app.load)
     app.worker_thread = threading.Thread(target=app.worker, daemon=True, name='harness-worker')
     app.worker_thread.start()

@@ -24,14 +24,14 @@ import shlex
 import time
 import uuid
 
-from providers import HarnessError, IncompleteGeneration
+from drafting import watch
+from providers import IncompleteGeneration
 
 STEPS = 16                      # model replies in one turn
 DRAFTS = (0.2, 0.4, 0.6, 0.8)   # the temperature of each attempt at one file
 DRAFT_TOKENS = 2048
 DRAFT_SECONDS = 60              # no further attempt after this long: on a CPU one draft can take a minute
 READ_LINES = 200                # a longer file is not rewritten from memory
-CALLS_AT_ONCE = 4
 
 FILE = re.compile(r'(?<![\w/.-])(?:[\w-][\w.-]*/)*[\w-][\w.-]*\.[A-Za-z][A-Za-z0-9]{0,5}(?![\w/])')
 MAKE = re.compile(r'\b(?:create|write|make|build|generate|save|put|add|implement|need|'
@@ -139,8 +139,6 @@ class Agent:
         answer = self.backend.complete(self.messages, self.effort, budget or self.budget, self.emit, **options)
         self.emit('end', '')
         self.usage.update(answer.usage)
-        if len(answer.calls) > CALLS_AT_ONCE:
-            raise HarnessError('The model requested more than four tools in one reply.')
         return answer
 
     def record(self, answer, calls=()):
@@ -158,7 +156,7 @@ class Agent:
         request = self.plan.request
         if suffix in PROSE and original is None and GIVEN.search(request) and not attempt:
             # Given text is copied well by the tool call MP-02 was trained on.
-            answer = self.hidden(self.messages, opening=('write_file', {'path': path}, 'content'))
+            answer = self.hidden(path, self.messages, opening=('write_file', {'path': path}, 'content'))
             call = answer.calls[0] if answer and answer.calls else None
             content = call['arguments'].get('content') if call and call['name'] == 'write_file' else None
             if isinstance(content, str) and content.strip():
@@ -175,7 +173,7 @@ class Agent:
             parts.append(error)
         if original is not None:
             parts.append(f'Corrected {path}:')
-        answer = self.hidden([{'role': 'user', 'content': '\n\n'.join(parts)}], start=fence, tools=False,
+        answer = self.hidden(path, [{'role': 'user', 'content': '\n\n'.join(parts)}], start=fence, tools=False,
                              until=DRAFT_END, temperature=DRAFTS[attempt])
         if answer is None or (suffix not in PROSE and LOOP.search(answer.content[-600:])):
             return None
@@ -183,11 +181,11 @@ class Agent:
         body = _unloop(body) if suffix in PROSE else body
         return body.rstrip() + '\n' if body.strip() else None
 
-    def hidden(self, messages, **options):
+    def hidden(self, path, messages, **options):
         """A reply that is not shown: its text becomes a file, which is."""
         try:
             answer = self.backend.complete(messages, 'off', min(self.budget or DRAFT_TOKENS, DRAFT_TOKENS),
-                                           lambda *_: None, **options)
+                                           watch(self.emit, path), **options)
         except IncompleteGeneration:
             return None
         self.usage.update(answer.usage)

@@ -11,7 +11,7 @@ import tempfile
 
 from PySide6.QtCore import (QBuffer, QByteArray, QEvent, QIODevice, QLockFile, QProcess, QSettings,
                             QStandardPaths, QTimer, QUrl, Qt)
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QPainter
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QWidget
 from PySide6.QtWebEngineCore import (QWebEngineContextMenuRequest, QWebEnginePage, QWebEngineProfile,
                                      QWebEngineUrlRequestInterceptor, QWebEngineUrlRequestJob as Job,
@@ -119,8 +119,8 @@ class Resources(QWebEngineUrlSchemeHandler):
             if path in STATIC:
                 name, mime = STATIC[path]
                 data = (STATIC_DIR / name).read_bytes()
-                if name == 'theme.js' and self.window.prefs.value('theme') == 'light':
-                    data += b"\ndocument.documentElement.dataset.theme = 'light';"
+                if name == 'theme.js':
+                    data += b'\n' + self.window.theme_script().encode()
                 return respond(job, mime.split(';')[0], data)
         body = None
         if url.host() == 'preview' and method == 'GET':
@@ -148,7 +148,8 @@ class Resources(QWebEngineUrlSchemeHandler):
                         QDesktopServices.openUrl(QUrl.fromLocalFile(str(HOME / 'model')))
                     return respond(job, 'application/json', b'{}')
                 if path == '/api/theme':
-                    self.window.prefs.setValue('theme', 'light' if body.get('theme') == 'light' else 'dark')
+                    choice = body.get('theme') if isinstance(body, dict) else None
+                    self.window.prefs.setValue('theme', choice if choice in ('light', 'system') else 'dark')
                     self.window.apply_theme()
                     return respond(job, 'application/json', b'{}')
         else:
@@ -223,11 +224,22 @@ class Window(QMainWindow):
         self.setCentralWidget(self.view)
         self.frame = WindowFrame(self)
         self.apply_theme()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: self.apply_theme())
         self.view.setUrl(QUrl(ORIGIN))
         self.view.setFocus()  # Start in the chat, keeping the window buttons in the tab order.
 
+    def light(self):
+        choice = self.prefs.value('theme')
+        return choice == 'light' or choice == 'system' and QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
+
+    def theme_script(self):
+        choice = self.prefs.value('theme')
+        return (f"document.documentElement.dataset.choice = '{choice if choice in ('light', 'system') else 'dark'}';"
+                f"document.documentElement.dataset.theme = '{'light' if self.light() else 'dark'}';")
+
     def apply_theme(self):
-        self.frame.set_light(self.prefs.value('theme') == 'light')
+        self.frame.set_light(self.light())
+        self.page.runJavaScript(self.theme_script())
         self.update()
 
     def expanded(self):

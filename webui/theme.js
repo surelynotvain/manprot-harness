@@ -1,9 +1,11 @@
-// Applied before the page paints, so a saved choice does not flash. The page is dark unless light was chosen.
+// Applied before the page paints, so a saved choice does not flash. The page is dark unless light or the system's own look was chosen.
 (function () {
-  var theme = 'dark';
+  var root = document.documentElement;
+  var choice = 'dark';
   try {
-    if (localStorage.getItem('manprot-theme') === 'light') theme = 'light';
+    choice = localStorage.getItem('manprot-theme') || 'dark';
   } catch (error) { /* private mode: stay dark */ }
-  document.documentElement.dataset.theme = theme;
-  if (location.protocol === 'manprot:') document.documentElement.dataset.desktop = '';
+  root.dataset.choice = choice;
+  root.dataset.theme = choice === 'light' || (choice === 'system' && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+  if (location.protocol === 'manprot:') root.dataset.desktop = '';
 })();

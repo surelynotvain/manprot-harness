@@ -52,9 +52,11 @@ class Commands:
         elif name == '/think':
             if args and (len(args) != 1 or args[0] not in MODES):
                 raise HarnessError('Usage: /think off|low|medium')
+            if args and not self.dev:
+                raise HarnessError('Thinking is part of Developer mode. Turn it on in Settings, under Developer.')
             if args:
                 self.mode = args[0]
-            self.say(f'Thinking {self.mode}.' + self.thinking_note())
+            self.say(f'Thinking {self.effort}.' + self.thinking_note())
         elif name == '/generation' and (not args or args[0] in ('live', 'final')):
             if args:
                 self.live = args[0] == 'live'

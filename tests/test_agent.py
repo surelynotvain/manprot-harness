@@ -131,6 +131,18 @@ class TestAgent(unittest.TestCase):
             self.assertEqual(plan('Read https://example.com/a.html and write about example.com').create, [])
             self.assertEqual(plan('Write a.c and compile it').command('a.c'), 'gcc a.c -o a -lm && ./a')
 
+    def test_a_reply_with_more_than_four_calls_runs_them_all(self):
+        names = [f'note{n}.txt' for n in range(6)]
+        batch = Reply(calls=[{'name': 'read_file', 'arguments': {'path': name}} for name in names])
+        answer = self.run_turn('What do my notes say?', batch, 'Six notes.', files={name: name for name in names},
+                               provider='openrouter')
+        self.assertEqual(answer, 'Six notes.')
+        self.assertEqual(self.tools(), ['list_dir'] + ['read_file'] * 6)
+        results = [row['content'] for row in self.messages if row['role'] == 'tool'][1:]
+        self.assertEqual(len(results), 6)
+        for name, result in zip(names, results):
+            self.assertIn(name, result)
+
 
 class TestToolJson(unittest.TestCase):
     def test_repair(self):

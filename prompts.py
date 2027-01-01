@@ -8,6 +8,7 @@ import re
 from common import WEB_OFF_NOTE
 from engine import SYSTEM
 import library
+from providers import HarnessError
 
 
 # For a connected provider. MP-02 was trained on the plain tool instructions and does worse with anything before them.
@@ -19,7 +20,7 @@ DUNGEON = ('You are the narrator of an interactive text adventure. Treat the pla
            'End by asking what they do. Stay in the story.')
 
 
-def system_prompt(mode='chat', local=True, files=True, web=True) -> str:
+def system_prompt(mode='chat', local=True, files=True, web=True, linux='') -> str:
     """The interactive system prompt: the standard one, today's date, the reply language, whether web access is off
     (only said when it is) and the model's own files."""
     today = datetime.now()
@@ -28,11 +29,11 @@ def system_prompt(mode='chat', local=True, files=True, web=True) -> str:
     instructions = AGENT + '\n\n' if mode == 'agent' and not local else ''
     from sandbox import HarnessSandbox
     system = SYSTEM
-    if not HarnessSandbox.shell_enabled:
+    if not HarnessSandbox.shell_enabled and not linux:
         system = re.sub(r'^- run_shell.*\n', '', system, flags=re.M)
         system = system.replace('then run a check.', 'but do not run commands. Shell execution is disabled.')
     return (f"{instructions}{system}\n\nToday's date is {today:%A}, {today.day} {today:%B %Y}. "
-            'Reply in the language the user writes in.' + ('' if web else WEB_OFF_NOTE)
+            'Reply in the language the user writes in.' + ('' if web else WEB_OFF_NOTE) + linux
             + (library.prompt() if files else ''))
 
 
@@ -64,3 +65,28 @@ ABOUT_MODEL = re.compile(
     r"(?:que|qu'est-ce que) (?:peux|sais)[- ]tu|que (?:pouvez|savez)[- ]vous|tu peux m'aider|comment (?:vas[- ]tu|ça va)|"
     r"w czym (?:mo[żz]esz|potrafisz)|co (?:potrafisz|umiesz|mo[żz]esz)|jak si[ęe] masz|co u ciebie)\b"
     r"|^\W*(?:hi|hello|hey|bonjour|bonsoir|salut|coucou|cze[śs][ćc]|dzie[ńn] dobry|witaj)\W*$", re.I)
+
+
+def second_try(backend, messages, asked, prompt, answer, usage, effort, budget, emit):
+    """Local MP-02 sometimes answers a question with its stock introduction when it sees the tool instructions.
+    Ask once more without them; keep the first reply if the second attempt is no better. asked: where the question is
+    in messages. Returns (answer, usage); a better answer also takes the first one's place in messages."""
+    if (backend.provider != 'local' or not INTRODUCTION.search(answer) or ABOUT_MODEL.search(prompt)
+            or any(m.get('tool_calls') for m in messages[asked + 1:])):
+        return answer, usage
+    emit('status', 'MP-02 replied with its introduction, so it was asked again without the tool instructions.')
+    try:
+        retry = backend.complete(messages[1:asked + 1], effort, budget, emit)
+    except HarnessError as error:
+        if getattr(error, 'canceled', False):
+            raise
+        emit('end', '')
+        emit('status', f'Second attempt failed ({error}); keeping the first reply.')
+        return answer, usage
+    emit('end', '')
+    if retry.calls or not retry.content.strip() or INTRODUCTION.search(retry.content):
+        emit('status', 'The second attempt was no better; keeping the first reply.')
+        return answer, usage
+    messages[asked + 1:] = [{'role': 'assistant', 'content': retry.content,
+                             'effort': effort if retry.reasoning else 'off', 'reasoning': retry.reasoning}]
+    return retry.content, {key: usage.get(key, 0) + retry.usage.get(key, 0) for key in {*usage, *retry.usage}}

@@ -55,7 +55,7 @@ You are friendly, direct and brief. You say when you do not know something.
     'knowledge-base/manprot-harness.md': '''# Manprot Harness, the app
 
 - The app the user talks to MP-02 in. It runs on this computer, and chats stay here.
-- Modes: Chat, Agent (works on files) and Dungeon (a text adventure).
+- Agent (works on files) and Dungeon (text adventures) are in Settings, under Developer.
 - Commands start with a slash. /help lists them.
 - Commands the model runs have no network and can change only current-sandbox.
 - Web search can be turned on or off under the message box.

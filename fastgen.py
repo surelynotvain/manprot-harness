@@ -94,6 +94,7 @@ def prepare(network):
 
 class Decoder:
     SPARE = 512                     # cache positions added at a time
+    PIECES = {'cpu': (256, 256), 'cuda': (8192, 1024)}      # prompt tokens read at once: at the start, and after a part that is known
 
     def __init__(self, network):
         self.net = network
@@ -193,13 +194,27 @@ class Decoder:
             probs[probs.cumsum(-1) - probs > top_p] = 0
         return int(tokens[torch.multinomial(probs, 1)])
 
-    def generate(self, ids, max_new_tokens=128, temperature=0.8, top_k=50, top_p=0.95, stop_ids=(), banned=()):
-        """Yield new tokens for the prompt `ids` (a list of token ids). Tokens in `banned` are never written."""
+    def generate(self, ids, max_new_tokens=128, temperature=0.8, top_k=50, top_p=0.95, stop_ids=(), banned=(), pause=None,
+                 avoid=None):
+        """Yield new tokens for the prompt `ids` (a list of token ids). Tokens in `banned` are never written.
+        avoid: (n, token ids, cost) never writes n tokens in a row that are in those ids or were just written, and makes
+        every token in `cost` less likely by that much for each time it was used (up to three times).
+        A long prompt is read in pieces, and `pause` is called between them and may raise: a CPU needs many seconds for it,
+        and on a GPU new text after a reused prompt needs a mask, which for 14,000 tokens at once took 5 GB."""
         net, c = self.net, self.c
         net.eval()
         device = net.rope_cos.device
         ruled_out = torch.tensor(sorted(banned), device=device) if banned else None
         cpu = device.type == 'cpu'
+        follows, recent = {}, []
+        if avoid:
+            size, seen, cost = avoid
+            used = {}
+            for token in seen:
+                if token in cost:
+                    used[token] = min(3, used.get(token, 0) + 1)
+            for i in range(len(seen) - size + 1):
+                follows.setdefault(tuple(seen[i:i + size - 1]), set()).add(seen[i + size - 1])
         ids = list(ids)
         if len(ids) > c.context - 1:
             ids = ids[-(c.context - 1):]
@@ -214,6 +229,12 @@ class Decoder:
         try:
             if cpu and self.prompt_threads:
                 set_threads(self.prompt_threads)
+            pieces = self.PIECES.get(device.type, (len(ids), len(ids)))
+            while len(ids) - keep > (size := pieces[keep > 0]):
+                self._step(torch.tensor([ids[keep:keep + size]], device=device), keep)
+                keep += size
+                if pause:
+                    pause()
             logits = self._step(torch.tensor([ids[keep:]], device=device), keep)
             self.ids = ids
             if cpu and self.decode_threads:
@@ -224,7 +245,20 @@ class Decoder:
                     break
                 if ruled_out is not None:
                     logits = logits.index_fill(0, ruled_out, float('-inf'))
+                if avoid:
+                    if used:
+                        logits = logits.index_add(0, torch.tensor(list(used), device=device), torch.tensor(
+                            [-cost[token] * times for token, times in used.items()], device=device, dtype=logits.dtype))
+                    last = tuple(recent[1 - size:])
+                    if last in follows:
+                        logits = logits.index_fill(0, torch.tensor(sorted(follows[last]), device=device), float('-inf'))
                 token = self._pick(logits, temperature, top_k, top_p)
+                if avoid:
+                    if len(recent) >= size - 1:
+                        follows.setdefault(tuple(recent[1 - size:]), set()).add(token)
+                    recent.append(token)
+                    if token in cost:
+                        used[token] = min(3, used.get(token, 0) + 1)
                 yield token
                 if token in stop_ids:
                     break

@@ -5,6 +5,7 @@ import { copyText, saveFile } from './api.js';
 import { closeMenu } from './menu.js';
 import { blocks, lastMessage } from './transcript.js';
 import { openPath, pickFile, showFile } from './files.js';
+import { editPart, isStory } from './story.js';
 
 // Keep the menu in the active dialog's focus scope and above the scrollable panes.
 function install(menu, itemsFor, desktop) {
@@ -130,11 +131,11 @@ function contextItems(target) {
   if (row) {
     const chat = store.rows.find(item => item.id === row.dataset.id);
     if (!chat) return items;
-    use(row.querySelector('.open'), 'Open chat', 'chat', locked || row.classList.contains('current'));
+    use(row.querySelector('.open'), chat.story ? 'Open adventure' : 'Open chat', chat.story ? 'dungeon' : 'chat', locked || row.classList.contains('current'));
     use(row.querySelector('.rename'), 'Rename…', 'edit', locked);
     copy('Copy title', chat.title);
     separate();
-    const label = chat.count > 1 ? 'Delete all ' + chat.count + ' versions…' : 'Delete chat…';
+    const label = chat.count > 1 ? 'Delete all ' + chat.count + ' versions…' : chat.story ? 'Delete adventure…' : 'Delete chat…';
     use(row.querySelector('.delete'), label, 'trash', locked, 'danger');
   } else if (message) {
     separate();
@@ -156,6 +157,14 @@ function contextItems(target) {
           use(bar.querySelector('.previous'), 'Previous version', 'chevron', false, 'previous');
           use(bar.querySelector('.next'), 'Next version', 'chevron', false, 'next');
         }
+      }
+    } else if (message.kind === 'part') {
+      copy('Copy text', message.text);
+      add('Edit…', 'edit', () => editPart(message), locked || !!message.live);
+      if (!$('moves').hidden) {
+        separate();
+        use($('retry'), 'Retry the last part', 'retry');
+        use($('erase'), 'Erase the last part', 'trash');
       }
     } else if (message.kind === 'tool') {
       copy('Copy tool call', message.text);
@@ -210,7 +219,7 @@ function contextItems(target) {
     if (target.closest('#title') && !main.classList.contains('empty')) {
       const current = document.querySelector('.session.current');
       if (current) {
-        use(current.querySelector('.rename'), 'Rename chat…', 'edit', locked);
+        use(current.querySelector('.rename'), 'Rename…', 'edit', locked);
         copy('Copy title', $('title').textContent);
         separate();
       }
@@ -218,10 +227,12 @@ function contextItems(target) {
     if (answering() || state.queued.length) {
       use($('stop'), answering() ? 'Stop generating' : 'Cancel queued messages', 'stop');
     }
-    use($('new-chat'), 'New chat', 'new', locked);
+    use($('new-chat'), $('new-chat').textContent.trim(), 'new', locked);
     if (!target.closest('#side')) {
-      if (state.settings.mode !== 'dungeon') add('Add file…', 'plus', pickFile, locked);
-      use($('files-button'), $('files').hidden ? 'Show files' : 'Hide files', 'folder');
+      if (!isStory()) {
+        add('Add file…', 'plus', pickFile, locked);
+        use($('files-button'), $('files').hidden ? 'Show files' : 'Hide files', 'folder');
+      }
     }
     separate();
     use($('settings-button'), 'Settings', 'settings');

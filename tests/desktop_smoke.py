@@ -13,8 +13,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
 release = Path(os.environ.get('MANPROT_TEST_MODEL') or Path.home() / '.manprot-harness/models/MP-02-500M-40801')
+sys.path.insert(0, str(HERE))
 home = tempfile.TemporaryDirectory()
 os.environ.update(MANPROT_HARNESS_HOME=home.name, HIP_VISIBLE_DEVICES='', CUDA_VISIBLE_DEVICES='')
 from desktop import Window
@@ -137,6 +137,18 @@ def test():
     js("document.querySelector('#ask-input').value='Planning a trip'; document.querySelector('#ask-form').requestSubmit()")
     until("document.querySelector('#title').textContent==='Planning a trip'")
     assert js("!!document.querySelector('.like:enabled') && document.querySelector('#stop').hidden")
+    if js("document.querySelector('#model-sub').textContent !== 'CPU'"):
+        assert js("!document.querySelector('#model-cancel').hidden")
+        # A message that waits for the model does not hold the chat: it comes back into the box when another one is opened.
+        js("document.querySelector('#input').value='wait for me'; document.querySelector('#input').dispatchEvent(new Event('input')); document.querySelector('#send').click()")
+        until("document.querySelector('#queued').textContent.includes('wait for me')")
+        shot('waiting')
+        js("document.querySelector('.session:not(.current) .open').click()")
+        until("document.querySelector('#input').value==='wait for me' && !document.querySelector('#queued').textContent")
+        js("document.querySelector('#input').value=''; document.querySelector('#input').dispatchEvent(new Event('input'))")
+        js("[...document.querySelectorAll('.session .open')].find(b => b.textContent==='Planning a trip').click()")
+        until("document.querySelector('#title').textContent==='Planning a trip' && !!document.querySelector('.like:enabled')")
+        print('A waiting message comes back when another chat is opened OK', flush=True)
     print('New chat, open and rename OK', phase, '→', js("document.querySelector('#model-sub').textContent"), flush=True)
     check_window_controls()
     until("document.querySelector('#model-sub').textContent==='CPU'", 120)
@@ -146,6 +158,24 @@ def test():
     until("!!document.querySelector('#device-list .value')?.textContent")
     click('#settings-close')
     print('Local CPU model ready without popup, speed visible in Runtime', flush=True)
+    click('#settings-button')
+    click('#tabs [data-tab="models"]')
+    unload = "[...document.querySelectorAll('#model-list button')].find(b => b.textContent===%s)"
+    until(f"!!{unload % json.dumps('Unload')}")
+    shot('models')
+    js(f"{unload % json.dumps('Unload')}.click()")
+    until("document.querySelector('#model-sub').textContent==='not loaded'")
+    until(f"!!{unload % json.dumps('Load')}")
+    js(f"{unload % json.dumps('Load')}.click()")
+    until("!document.querySelector('#model-cancel').hidden")
+    shot('loading')
+    click('#model-cancel')
+    until("document.querySelector('#model-sub').textContent==='not loaded' && document.querySelector('#model-cancel').hidden", 30)
+    js(f"{unload % json.dumps('Load')}.click()")
+    until("document.querySelector('#model-sub').textContent==='CPU'", 60)
+    print('Unload, load and cancel OK', flush=True)
+    click('#tabs [data-tab="runtime"]')
+    click('#settings-close')
     click('.codeblock [data-copy]')
     until("document.querySelector('.codeblock [data-copy]').textContent==='Copied'")
     assert app.clipboard().text() == 'print("Rome")'
@@ -213,9 +243,15 @@ def test():
     shot('commands')
     js("document.querySelector('#input').value=''; document.querySelector('#input').dispatchEvent(new Event('input'))")
     until("document.querySelector('#slash-menu').hidden")
-    click('#modes [data-mode="dungeon"]')
-    until("document.querySelector('#modes [data-mode=\"dungeon\"]').ariaChecked==='true' && document.querySelector('#web-button').hidden")
-    shot('dungeon')
+    # Without Developer mode there is no row of modes and no thinking. It is turned on in Settings.
+    assert js("document.querySelector('#modes').hidden && document.querySelector('#effort-button').parentElement.hidden")
+    click('#settings-button')
+    click('#tabs [data-tab="developer"]')
+    until("document.querySelector('#dev-switch').ariaChecked==='false' && document.querySelector('#dungeon-button').hidden")
+    shot('developer-mode')
+    click('#dev-switch')
+    until("document.querySelector('#dev-switch').ariaChecked==='true' && !document.querySelector('#modes').hidden && !document.querySelector('#dungeon-button').hidden")
+    click('#settings-close')
     for escape in (False, True):
         click('#modes [data-mode="agent"]')
         until("document.querySelector('#modes [data-mode=\"agent\"]').ariaChecked==='true' && !document.querySelector('#web-button').hidden")

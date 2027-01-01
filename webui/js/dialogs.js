@@ -70,18 +70,19 @@ $('edit-form').addEventListener('submit', async (event) => {
 });
 
 /* ---- delete a chat ---- */
-export function confirmDelete(row) {
+export function confirmRemoval(title, details, run) {
   const dialog = $('delete-dialog');
-  const all = row.count > 1 ? 'all ' + row.count + ' versions and their files' : 'this chat and its files';
-  $('delete-title').textContent = row.count > 1 ? 'Delete all ' + row.count + ' versions?' : 'Delete chat?';
-  $('delete-details').textContent = 'This permanently deletes ' + all + ' for “' + row.title + '”.';
+  $('delete-title').textContent = title;
+  $('delete-details').textContent = details;
   dialog.returnValue = 'cancel';
-  dialog.addEventListener('close', () => {
-    if (dialog.returnValue === 'delete') {
-      post('/api/session', { action: 'delete', id: row.id, count: row.count }).catch(quiet);
-    }
-  }, { once: true });
+  dialog.addEventListener('close', () => { if (dialog.returnValue === 'delete') run(); }, { once: true });
   dialog.showModal();
+}
+export function confirmDelete(row) {
+  const all = row.count > 1 ? 'all ' + row.count + ' versions and their files' : row.story ? 'this adventure' : 'this chat and its files';
+  confirmRemoval(row.count > 1 ? 'Delete all ' + row.count + ' versions?' : row.story ? 'Delete adventure?' : 'Delete chat?',
+    'This permanently deletes ' + all + (row.story ? ': “' : ' for “') + row.title + '”.',
+    () => post('/api/session', { action: 'delete', id: row.id, count: row.count }).catch(quiet));
 }
 
 for (const dialog of document.querySelectorAll('dialog')) {      // a press outside the dialog closes it

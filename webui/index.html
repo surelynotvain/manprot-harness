@@ -43,6 +43,9 @@
   <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.25"/><path d="M13 13l3.75 3.75"/></symbol>
   <symbol id="i-file" viewBox="0 0 20 20"><path d="M11.25 2.75H6.5A1.75 1.75 0 0 0 4.75 4.5v11c0 .97.78 1.75 1.75 1.75h7c.97 0 1.75-.78 1.75-1.75V6.75z"/><path d="M11.25 2.75v4h4"/></symbol>
   <symbol id="i-terminal" viewBox="0 0 20 20"><path d="M4.5 6l4 4-4 4M10.5 14.5h5"/></symbol>
+  <symbol id="i-dungeon" viewBox="0 0 20 20"><path d="M3.75 17V9a6.25 6.25 0 0 1 12.5 0v8M3.75 17h12.5M7.9 17V3.1M12.1 17V3.1M3.75 11h12.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.5 4.6v10.8c0 .6.65.95 1.15.62l8-5.4a.75.75 0 0 0 0-1.24l-8-5.4c-.5-.33-1.15.02-1.15.62z"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 20 20"><path d="M7.5 2.75h5M8.25 2.75v5L4 15a1.5 1.5 0 0 0 1.3 2.25h9.4A1.5 1.5 0 0 0 16 15l-4.25-7.25v-5M6 12h8"/></symbol>
   <symbol id="i-calc" viewBox="0 0 20 20"><rect x="4.25" y="2.75" width="11.5" height="14.5" rx="2"/><path d="M7.25 6.25h5.5M7.5 10h.01M10 10h.01M12.5 10h.01M7.5 13.5h.01M10 13.5h.01M12.5 13.5h.01"/></symbol>
 </svg>
 
@@ -58,12 +61,15 @@
       <span>Manprot</span>
     </div>
     <button id="new-chat" class="nav" type="button" title="New chat (Ctrl+Shift+O)">
-      <svg class="i"><use href="#i-new"/></svg>New chat
+      <svg class="i"><use href="#i-new"/></svg><span>New chat</span>
     </button>
     <label class="search">
       <svg class="i"><use href="#i-search"/></svg>
       <input id="search" type="text" placeholder="Search chats" autocomplete="off" spellcheck="false" aria-label="Search chats" title="Search chats (Ctrl+K)">
     </label>
+    <button id="dungeon-button" class="nav" type="button" aria-pressed="false" hidden>
+      <svg class="i"><use href="#i-dungeon"/></svg><span>Dungeon</span><small>beta</small>
+    </button>
     <nav id="sessions" aria-label="Saved chats" tabindex="0"></nav>
     <button id="settings-button" class="nav" type="button">
       <svg class="i"><use href="#i-settings"/></svg>Settings
@@ -79,6 +85,9 @@
       <svg class="i"><use href="#i-new"/></svg>
     </button>
     <div id="title"></div>
+    <button id="world-button" class="chip" type="button" aria-pressed="false" title="What the narrator always knows about this adventure" data-window-control hidden>
+      <svg class="i"><use href="#i-compass"/></svg><span class="chip-label">Notes</span>
+    </button>
     <button id="files-button" class="chip" type="button" aria-pressed="false" title="Files the model created or can read" data-window-control>
       <svg class="i"><use href="#i-folder"/></svg><span class="chip-label">Files</span><span id="files-count" class="count"></span>
     </button>
@@ -106,17 +115,28 @@
 
       <footer id="composer">
         <div id="queued"></div>
-        <div id="modes" role="radiogroup" aria-label="Mode">
+        <div id="modes" role="radiogroup" aria-label="Mode" hidden>
           <button type="button" role="radio" data-mode="chat">Chat</button>
           <button type="button" role="radio" data-mode="agent">Agent <small>beta</small></button>
-          <button type="button" role="radio" data-mode="dungeon">Dungeon</button>
         </div>
-        <div class="box">
+        <div id="moves" hidden>
+          <button id="turn" class="button primary" type="button" title="Do, say or write something yourself"><svg class="i"><use href="#i-edit"/></svg><span>Take a turn</span></button>
+          <button id="continue" class="chip" type="button" title="Let the story go on by itself"><svg class="i"><use href="#i-play"/></svg><span>Continue</span></button>
+          <button id="retry" class="chip" type="button" title="Write the last part again"><svg class="i"><use href="#i-retry"/></svg><span>Retry</span></button>
+          <button id="edit" class="chip" type="button" title="Change the last part. Double-click any part to change it."><svg class="i"><use href="#i-new"/></svg><span>Edit</span></button>
+          <button id="erase" class="chip" type="button" title="Take out the last part"><svg class="i"><use href="#i-trash"/></svg><span>Erase</span></button>
+          <span class="spacer"></span>
+        </div>
+        <div id="message" class="box">
+          <div id="kinds" role="radiogroup" aria-label="Kind of turn" hidden>
+            <span class="spacer"></span>
+            <button id="kinds-close" class="icon small" type="button" title="Back (Esc)" aria-label="Back"><svg class="i"><use href="#i-close"/></svg></button>
+          </div>
           <div id="slash-menu" class="menu" role="listbox" aria-label="Commands" hidden></div>
           <textarea id="input" rows="1" placeholder="Send a message" autocomplete="off" spellcheck="true" aria-label="Message"></textarea>
-          <div class="bar">
+          <div id="box-bar" class="bar">
             <div class="anchor">
-              <button id="options-button" class="round" type="button" aria-haspopup="menu" aria-expanded="false" title="Add a file, or change memory and thinking" aria-label="Add and options">
+              <button id="options-button" class="round" type="button" aria-haspopup="menu" aria-expanded="false" title="Add a file, or change memory" aria-label="Add and options">
                 <svg class="i"><use href="#i-plus"/></svg>
               </button>
               <div id="options-menu" class="menu" role="menu" aria-label="Add and options" hidden></div>
@@ -125,11 +145,15 @@
             <button id="web-button" class="chip" type="button" aria-pressed="false">
               <svg class="i"><use href="#i-globe"/></svg><span class="chip-label">Web</span>
             </button>
-            <button id="effort-button" class="chip" type="button" hidden>
-              <svg class="i"><use href="#i-think"/></svg><span class="chip-label"></span>
-            </button>
+            <div class="anchor" hidden>
+              <button id="effort-button" class="chip" type="button" aria-haspopup="menu" aria-expanded="false">
+                <svg class="i"><use href="#i-think"/></svg><span class="chip-label">Thinking:</span><span id="effort-level">Off</span>
+              </button>
+              <div id="effort-menu" class="menu" role="menu" aria-label="Thinking" hidden></div>
+            </div>
             <span class="spacer"></span>
-            <div class="anchor right">
+            <button id="model-cancel" class="chip" type="button" title="Stop loading this model" hidden>Cancel</button>
+            <div id="model-place" class="anchor right">
               <button id="model-button" class="model" type="button" aria-haspopup="menu" aria-expanded="false" title="Model and device">
                 <span id="model-name">MP-02</span><span id="model-sub"></span>
                 <svg class="i"><use href="#i-chevron"/></svg>
@@ -149,7 +173,24 @@
     </div>
   </main>
 
-  <aside id="files" hidden>
+  <aside id="world" class="side-panel" hidden>
+    <header>
+      <h2>This adventure</h2>
+      <span class="spacer"></span>
+      <button id="world-close" class="icon" type="button" title="Close">
+        <svg class="i"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div id="world-body">
+      <section>
+        <h3>Always remember</h3>
+        <textarea id="world-notes" rows="4" maxlength="2000" placeholder="Facts the narrator should never forget, such as who you are, or the tone of the story" aria-label="Always remember"></textarea>
+      </section>
+      <div id="world-facts" hidden></div>
+    </div>
+  </aside>
+
+  <aside id="files" class="side-panel" hidden>
     <header>
       <h2>Files</h2>
       <span class="spacer"></span>
@@ -177,19 +218,78 @@
 <dialog id="settings-dialog" aria-labelledby="settings-title">
   <nav id="tabs" role="tablist" aria-orientation="vertical" aria-labelledby="settings-title">
     <h2 id="settings-title">Settings</h2>
+    <button type="button" role="tab" data-tab="general" aria-controls="tab-general"><svg class="i"><use href="#i-settings"/></svg>General</button>
+    <button type="button" role="tab" data-tab="chat" aria-controls="tab-chat"><svg class="i"><use href="#i-chat"/></svg>Chats</button>
+    <button type="button" role="tab" data-tab="dungeon" aria-controls="tab-dungeon" hidden><svg class="i"><use href="#i-dungeon"/></svg>Dungeon</button>
     <button type="button" role="tab" data-tab="models" aria-controls="tab-models"><svg class="i"><use href="#i-box"/></svg>Models</button>
     <button type="button" role="tab" data-tab="discover" aria-controls="tab-discover"><svg class="i"><use href="#i-compass"/></svg>Discover</button>
     <button type="button" role="tab" data-tab="runtime" aria-controls="tab-runtime"><svg class="i"><use href="#i-chip"/></svg>Runtime</button>
     <button type="button" role="tab" data-tab="sandbox" aria-controls="tab-sandbox"><svg class="i"><use href="#i-shield"/></svg>Sandbox</button>
-    <button type="button" role="tab" data-tab="data" aria-controls="tab-data"><svg class="i"><use href="#i-data"/></svg>Training data</button>
-    <button type="button" role="tab" data-tab="general" aria-controls="tab-general"><svg class="i"><use href="#i-settings"/></svg>General</button>
+    <button type="button" role="tab" data-tab="data" aria-controls="tab-data"><svg class="i"><use href="#i-data"/></svg>Your data</button>
+    <button type="button" role="tab" data-tab="developer" aria-controls="tab-developer"><svg class="i"><use href="#i-flask"/></svg>Developer</button>
   </nav>
   <div id="panels">
     <button id="settings-close" class="icon" type="button" title="Close">
       <svg class="i"><use href="#i-close"/></svg>
     </button>
 
-    <section id="tab-models" class="panel" role="tabpanel">
+    <section id="tab-general" class="panel" role="tabpanel">
+      <h3>General</h3>
+      <h4>Look</h4>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Theme</strong></div><div id="theme-row" class="seg"><button type="button" data-theme="system">System</button><button type="button" data-theme="dark">Dark</button><button type="button" data-theme="light">Light</button></div></div>
+        <div class="row setting"><div class="about"><strong>Text size</strong><span>Of the messages and the message box.</span></div><div class="seg" data-pref="size" role="radiogroup"><button type="button" role="radio" data-value='"small"'>Small</button><button type="button" role="radio" data-value='"normal"'>Normal</button><button type="button" role="radio" data-value='"large"'>Large</button></div></div>
+      </div>
+      <h4>Typing</h4>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Send with</strong><span><span id="send-hint"></span></span></div><div class="seg" data-pref="send" role="radiogroup"><button type="button" role="radio" data-value='"enter"'>Enter</button><button type="button" role="radio" data-value='"ctrl"'>Ctrl + Enter</button></div></div>
+      </div>
+      <h4>When Harness starts</h4>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Open</strong></div><div class="seg" data-pref="resume" role="radiogroup"><button type="button" role="radio" data-value='false'>A new chat</button><button type="button" role="radio" data-value='true'>The last chat</button></div></div>
+        <div class="row setting"><div class="about"><strong>Load the model</strong><span>Otherwise it loads with your first message.</span></div><button type="button" class="switch" role="switch" data-pref="autoload" aria-label="Load the model at start"></button></div>
+      </div>
+      <h4>Harness</h4>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Stop Harness</strong><span>Ends the program and frees the memory of the model.</span></div><button id="quit" class="button small danger" type="button">Stop</button></div>
+      </div>
+      <p id="home-text" class="hint"></p>
+    </section>
+
+    <section id="tab-chat" class="panel" role="tabpanel" hidden>
+      <h3>Chats</h3>
+      <h4>New chats start with</h4>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Web search</strong><span>The model can search the web and read pages.</span></div><button type="button" class="switch" role="switch" data-pref="web" aria-label="Web search"></button></div>
+        <div class="row setting"><div class="about"><strong>Memory</strong><span>How much of the chat the model reads again for each message.</span></div><div class="seg" data-pref="memory" role="radiogroup"><button type="button" role="radio" data-value='"off"'>This message</button><button type="button" role="radio" data-value='"1"'>Last exchange</button><button type="button" role="radio" data-value='"all"'>Whole chat</button></div></div>
+        <div class="row setting"><div class="about"><strong>Longest reply</strong><span>In tokens. Empty means no limit.</span></div><input id="set-budget" class="number" type="number" min="16" step="1" placeholder="no limit" aria-label="Longest reply in tokens"></div>
+      </div>
+      <p class="hint">Each chat keeps its own choice. Change it with + and Web under the message box.</p>
+      <h4>Who the model is</h4>
+      <textarea id="soul" rows="7" spellcheck="false" aria-label="Who the model is"></textarea>
+      <div class="line">
+        <button id="soul-save" class="button small primary" type="button" disabled>Save</button>
+        <button id="soul-reset" class="button small" type="button">Use the original text</button>
+        <span id="soul-note" class="hint"></span>
+      </div>
+      <h4>What the model can read</h4>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Knowledge and skills</strong><span>Add Markdown files with facts to knowledge-base, and instructions to skills. They count from the next message.</span></div><button id="library-open" class="button small" type="button" hidden>Open folder</button></div>
+      </div>
+      <p id="library-text" class="hint"></p>
+    </section>
+
+    <section id="tab-dungeon" class="panel" role="tabpanel" hidden>
+      <h3>Dungeon <span class="pill">Beta</span></h3>
+      <p class="lead">Text adventures that you and the model write together. They have their own list in the sidebar and never become training data.</p>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Blur names</strong><span>The names of adventures are blurred until you point at them.</span></div><button type="button" class="switch" role="switch" data-pref="blur" aria-label="Blur names"></button></div>
+        <div class="row setting"><div class="about"><strong>Length of each part</strong></div><div class="seg" data-pref="length" role="radiogroup"><button type="button" role="radio" data-value='"short"'>Short</button><button type="button" role="radio" data-value='"medium"'>Medium</button><button type="button" role="radio" data-value='"long"'>Long</button></div></div>
+        <div class="row setting"><div class="about"><strong>Persistent world</strong><span>Keeps track of health, items, companions, places and people, what they want and what you did, and tells the narrator. Works for stories in English. You can change everything it notes.</span></div><button type="button" class="switch" role="switch" data-pref="world" aria-label="Persistent world"></button></div>
+      </div>
+    </section>
+
+    <section id="tab-models" class="panel" role="tabpanel" hidden>
       <h3>Models</h3>
       <p class="lead">The models on this computer. Get newer or older ones in Discover.</p>
       <div id="model-list" class="group"></div>
@@ -215,7 +315,7 @@
       </div>
       <div id="device-list" class="group"></div>
       <p id="device-text" class="hint"></p>
-      <p class="hint">The harness measures this computer once (number formats on the GPU, thread counts on the CPU) and keeps the fastest settings.</p>
+      <p class="hint">The harness tests this computer’s speed once (number formats on the GPU, thread counts on the CPU) and keeps the fastest settings for every model of the same size. This does not change or train a model.</p>
       <button id="benchmark" class="button small" type="button">Measure again</button>
       <h4>Engine</h4>
       <div id="engine-list" class="group"></div>
@@ -237,8 +337,11 @@
     </section>
 
     <section id="tab-data" class="panel" role="tabpanel" hidden>
-      <h3>Training data</h3>
-      <p class="lead">Turn your saved chats into a ZIP that the MP-02 trainer can read, with earlier versions, tool messages and ratings.</p>
+      <h3>Your data</h3>
+      <div id="data-list" class="group"></div>
+      <p class="hint">Everything is kept on this computer.</p>
+      <h4>Training data</h4>
+      <p class="lead">Turn your saved chats into a ZIP that the MP-02 trainer can read, with earlier versions, tool messages and ratings. Adventures are left out.</p>
       <p class="hint first">Everything is processed on this computer. No AI service receives your chats. Workspace files and chat titles stay out of the ZIP. Disliked answers are kept for feedback and masked out of training.</p>
       <p class="callout"><strong>Token IDs can be decoded.</strong> Automatic redaction can miss details, including file contents quoted in messages. Only send the ZIP if you can share all included conversations for training.</p>
       <div id="dataset-result" role="status" hidden></div>
@@ -248,24 +351,37 @@
       </div>
     </section>
 
-    <section id="tab-general" class="panel" role="tabpanel" hidden>
-      <h3>General</h3>
-      <h4>Reply length</h4>
-      <label class="field">Stop each reply after
-        <input id="set-budget" type="number" min="16" step="1" placeholder="no limit"> tokens
-      </label>
-      <p class="hint">Empty means no limit: the reply ends when the model finishes or its context is full.</p>
-      <h4>Appearance</h4>
-      <div id="theme-row" class="seg">
-        <button type="button" data-theme="dark">Dark</button>
-        <button type="button" data-theme="light">Light</button>
+    <section id="tab-developer" class="panel" role="tabpanel" hidden>
+      <h3>Developer</h3>
+      <p class="lead">Things that are still being worked on.</p>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Developer mode</strong><span>Shows everything below.</span></div><button id="dev-switch" type="button" class="switch" role="switch" aria-label="Developer mode"></button></div>
       </div>
-      <h4>The model’s files</h4>
-      <p id="library-text" class="hint first"></p>
-      <button id="library-open" class="button small" type="button" hidden>Open folder</button>
-      <h4>Harness</h4>
-      <p id="home-text" class="hint first"></p>
-      <button id="quit" class="button small danger" type="button">Stop the harness</button>
+      <h4>What it turns on</h4>
+      <div class="group">
+        <div class="row setting"><div class="about"><strong>Thinking</strong><span>The model thinks before it answers. MP-02 usually answers better without.</span></div></div>
+        <div class="row setting"><div class="about"><strong>Agent</strong><span>Works through a task with its tools and checks the result.</span></div></div>
+        <div class="row setting"><div class="about"><strong>Dungeon</strong><span>Text adventures, in the sidebar. They have their own page here in Settings.</span></div></div>
+        <div class="row setting"><div class="about"><strong>Linux test ground</strong><span>A small Linux of the model’s own for the commands it runs. You set it up below.</span></div></div>
+      </div>
+      <div id="linux" hidden>
+        <h4>Linux test ground</h4>
+        <p class="lead">A small Fedora Linux where the model is free to try things. It lives in one file that never grows past the space you give it, and sees none of your files except those of the open chat. What the model installs there stays until you delete it.</p>
+        <div class="group">
+          <div id="linux-use" class="row setting"><div class="about"><strong>Run commands there</strong><span id="linux-text"></span></div><button type="button" class="switch" role="switch" data-pref="linux" aria-label="Run commands in the Linux test ground"></button></div>
+          <div class="row setting"><div class="about"><strong>Space</strong><span>Of this computer’s disk. It is taken only as it fills up.</span></div><div id="linux-size" class="seg" role="radiogroup" aria-label="Space"></div></div>
+          <div class="row setting"><div class="about"><strong>Memory</strong><span>The most that one command may use.</span></div><div id="linux-memory" class="seg" data-pref="linux_memory" role="radiogroup" aria-label="Memory"></div></div>
+          <div class="row setting"><div class="about"><strong>Internet</strong><span>Lets the model download files and install more programs. This computer and your home network stay out of reach.</span></div><button type="button" class="switch" role="switch" data-pref="linux_net" aria-label="Internet in the Linux test ground"></button></div>
+        </div>
+        <div id="linux-work" class="about" role="status" hidden><span id="linux-busy"></span><div class="progress"><div id="linux-bar"></div></div></div>
+        <p id="linux-problem" class="callout" hidden></p>
+        <div class="line">
+          <button id="linux-setup" class="button primary" type="button">Set up</button>
+          <button id="linux-cancel" class="button small" type="button" hidden>Cancel</button>
+          <button id="linux-reset" class="button small danger" type="button" hidden>Delete it…</button>
+          <span id="linux-hint" class="hint"></span>
+        </div>
+      </div>
     </section>
   </div>
 </dialog>

@@ -52,13 +52,27 @@ class Hub:
         block, self.open = self.open, None
         if block is None:
             return
-        if not block['text'].strip():
+        if not block['text'].strip() or block['kind'] == 'draft':      # the finished step takes the place of a draft
             self.blocks.remove(block)
             self.send({'op': 'remove', 'id': block['id']})
         else:
             self.send({'op': 'close', 'id': block['id']})
 
+    def draft(self, tool, target, text):
+        """A file or a command that the model is writing right now."""
+        text = CONTROL.sub('', text)
+        with self.lock:
+            block = self.open
+            if block and block['kind'] == 'draft' and (block['tool'], block['target']) == (tool, target):
+                block['text'] += text
+                self.send({'op': 'append', 'id': block['id'], 'text': text})
+            else:
+                self._close()
+                self.open = self._add('draft', text, live=True, tool=tool, target=target)
+
     def emit(self, kind, text=''):
+        if kind == 'draft':
+            return self.draft(**text)
         text = CONTROL.sub('', text)
         with self.lock:
             if kind in ('thinking', 'reply'):
@@ -88,6 +102,47 @@ class Hub:
                 if kind == 'observation' and len(text) > OBSERVATION_LIMIT:
                     text = text[:OBSERVATION_LIMIT] + f'\n… {len(text) - OBSERVATION_LIMIT:,} more characters'
                 self._add('reply' if kind == 'final' else kind, text)
+
+    # ---- the parts of a story (see story.Prose) ----
+    def part(self, index, row, live=False):
+        with self.lock:
+            self._close()
+            block = self._add('part', CONTROL.sub('', row['content']), live, index=index, move=row.get('move', ''),
+                              player=row['role'] == 'user')
+            if live:
+                self.open = block
+
+    def write(self, text):
+        text = CONTROL.sub('', text)
+        with self.lock:
+            if self.open and self.open['kind'] == 'part':
+                self.open['text'] += text
+                self.send({'op': 'append', 'id': self.open['id'], 'text': text})
+
+    def settle(self, text):
+        """The part that was being written is done and reads like this. Empty: it is taken out."""
+        with self.lock:
+            if self.open and self.open['kind'] == 'part':
+                self._revise(self.open, text)
+                self._close()
+
+    def cut(self, index):
+        with self.lock:
+            for block in [b for b in self.blocks if b['kind'] == 'part' and b['index'] >= index]:
+                self.blocks.remove(block)
+                self.send({'op': 'remove', 'id': block['id']})
+
+    def change(self, index, text):
+        with self.lock:
+            for block in self.blocks:
+                if block['kind'] == 'part' and block['index'] == index:
+                    self._revise(block, text)
+
+    def _revise(self, block, text):
+        text = CONTROL.sub('', text)
+        if block['text'] != text:
+            block['text'] = text
+            self.send({'op': 'text', 'id': block['id'], 'text': text})
 
     def subscribe(self, state) -> queue.Queue:
         client: queue.Queue = queue.Queue()

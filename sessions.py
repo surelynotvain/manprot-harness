@@ -37,6 +37,12 @@ def write_private(path: Path, text: str):
     temp.replace(path)
 
 
+def is_story(data: dict) -> bool:
+    """An adventure of Dungeon. It has its own list, and it is never training data."""
+    settings = data.get('settings')
+    return isinstance(settings, dict) and settings.get('mode') == 'dungeon'
+
+
 class Session:
     def __init__(self, data: dict):
         if not isinstance(data, dict) or not SESSION_ID.fullmatch(str(data.get('id', ''))):
@@ -170,12 +176,12 @@ def _saved():
             continue
 
 
-def recent(limit: int | None = None) -> list[Session]:
+def recent(limit: int | None = None, stories=True) -> list[Session]:
     def updated(session):
         return session.data.get('updated', ''), session.id
     if limit:
-        return heapq.nlargest(limit, _saved(), key=updated)
-    return sorted(_saved(), key=updated, reverse=True)
+        return heapq.nlargest(limit, (s for s in _saved() if stories or not is_story(s.data)), key=updated)
+    return sorted((s for s in _saved() if stories or not is_story(s.data)), key=updated, reverse=True)
 
 
 def find(key: str) -> Session:

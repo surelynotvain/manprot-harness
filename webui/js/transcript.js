@@ -1,6 +1,6 @@
 /* The conversation on screen: prompts, replies, thinking, and the steps the model took with its tools. */
 import { store, desktop, on, fire, canChange, answering } from './store.js';
-import { $, button, icon, make } from './dom.js';
+import { $, button, icon, make, plural } from './dom.js';
 import { copyText, post, quiet } from './api.js';
 import { md } from './markdown.js';
 import { changesFiles, madeFile, parseCall, parseResult } from './steps.js';
@@ -205,6 +205,29 @@ function drawText(block) {
     block.node.textContent = block.text;
   }
 }
+function drawDraft(block) {         // a file or a command while it is being written: always at its newest line
+  const pre = block.row.body.firstChild;
+  const follow = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+  pre.textContent = block.text;
+  if (follow) pre.scrollTop = pre.scrollHeight;
+  block.row.note.textContent = plural(block.text.split('\n').length, 'line');
+}
+function addDraft(block) {
+  const command = block.tool === 'run_shell';
+  block.row = stepRow('tool draft live', command ? 'terminal' : 'edit');
+  block.node = block.row.node;
+  block.node.open = true;
+  block.row.label.textContent = command ? 'Writing a command' : block.tool === 'edit_file' ? 'Editing' : 'Writing';
+  block.row.target.textContent = block.target;
+  block.row.body.append(make('pre', 'step-input'));
+  openGroup().node.append(block.node);
+  drawDraft(block);
+}
+function addPart(block) {           // a part of an adventure
+  block.node = make('div');
+  fire('part', block);
+  $('blocks').append(block.node);
+}
 function addText(block) {
   block.node = make('div');
   if (block.kind !== 'status') closeGroup(false);
@@ -223,6 +246,8 @@ function add(block, fresh) {
   if (block.kind === 'observation') addResult(block);
   else if (block.kind === 'tool') addTool(block);
   else if (block.kind === 'thinking') addThinking(block);
+  else if (block.kind === 'draft') addDraft(block);
+  else if (block.kind === 'part') addPart(block);
   else if (block.kind === 'actions') {
     bindTurn(block);
     closeGroup(true);
@@ -243,6 +268,8 @@ function redraw(block) {
     block.node = node;
   } else if (block.kind === 'thinking') drawThinking(block);
   else if (block.kind === 'tool') drawTool(block);
+  else if (block.kind === 'draft') drawDraft(block);
+  else if (block.kind === 'part') fire('part', block);
   else drawText(block);
 }
 function drop(block) {
@@ -339,6 +366,10 @@ export const operations = {
     block.live = false;
     if (block.kind === 'thinking') block.node.open = false;
     dirty.add(op.id);
+  },
+  text(op) {                      // a part of a story was changed or tidied up
+    const block = blocks.get(op.id);
+    if (block) { block.text = op.text; dirty.add(op.id); }
   },
   kind(op) {                      // the model answered inside its thinking: that text is the reply
     const block = blocks.get(op.id);

@@ -1,5 +1,5 @@
 /* Requests to the harness. */
-import { store, desktop } from './store.js';
+import { store, desktop, fire } from './store.js';
 import { icon, make, toast } from './dom.js';
 
 export const quiet = () => {};    // the message was already shown
@@ -33,7 +33,7 @@ export async function get(path) {
 }
 
 export const setting = (body) => post('/api/settings', body);
-export const modelAction = (action, fields) => post('/api/model', { action, ...fields }).catch(quiet);
+export const modelAction = (action, fields) => post('/api/model', { action, ...fields }).then((data) => fire('unsent', data.queued)).catch(quiet);
 
 export async function copyText(button, text) {
   try {

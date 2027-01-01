@@ -19,7 +19,7 @@ jobs:
         run: |
           cd $env:RUNNER_TEMP
           $file = "Manprot-Harness-windows-x64.zip"
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.1"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.1.0"
           curl.exe -fsSL --retry 3 "$url/$file" -o $file
           curl.exe -fsSL --retry 3 "$url/SHA256SUMS" -o SHA256SUMS
           $hash = (Get-FileHash $file).Hash.ToLower()

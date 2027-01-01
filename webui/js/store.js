@@ -11,11 +11,13 @@ const listeners = {};
 export function on(name, run) { (listeners[name] ||= []).push(run); }
 export function fire(name, ...values) { for (const run of listeners[name] || []) run(...values); }
 
-/* A reply is being written, queued, or the model is being swapped: the chat must not change under it. */
+/* A reply is being written or queued: the chat must not change under it. */
 export function chatLocked(state = store.state) {
-  return !!state && (!!state.running || state.queued.length > 0 || state.model.activity === 'Switching');
+  return !!state && (!!state.running || state.queued.length > 0);
 }
-export const modelLocked = () => chatLocked() || !!store.state?.model.activity;
+/* Another model can be chosen while one is loading, but not while this computer is being measured. */
+export const modelLocked = () => !!store.state?.running || !!store.state?.model.activity && store.state.model.activity !== 'Loading';
+export const deviceLocked = () => chatLocked() || !!store.state?.model.activity;
 export const canChange = () => store.online && !chatLocked();
 export const answering = () => store.state?.running === 'prompt';
 

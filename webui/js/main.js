@@ -7,6 +7,7 @@ import { later, operations, showWaiting, syncActions } from './transcript.js';
 import './dialogs.js';
 import { loadSessions, newChat, openSearch, toggleSide } from './sidebar.js';
 import { countFiles } from './files.js';
+import { escapeTurn } from './story.js';
 import { startComposer, stop } from './composer.js';
 import { openSettings } from './settings.js';
 import './context.js';
@@ -33,6 +34,7 @@ function handle(op) {
   if (op.op === 'state') setState(op.state);
   else if (op.op === 'sessions') { loadSessions(); countFiles(); }
   else if (op.op === 'notice') toast(op.text);
+  else if (op.op === 'unsent') fire('unsent', op.queued, op.kind);
   else if (Object.hasOwn(operations, op.op)) {
     operations[op.op](op);
     if (op.op === 'snapshot') { setState(op.state); loadSessions(); }
@@ -43,8 +45,9 @@ function handle(op) {
 /* ---- keys ---- */
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
-    if (closeMenu(true)) return;
-    if (store.state && (answering() || store.state.queued.length) && !document.querySelector('dialog[open]')) stop();
+    if (closeMenu(true) || document.querySelector('dialog[open]')) return;
+    if (store.state && (answering() || store.state.queued.length)) stop();
+    else if (document.activeElement === $('input') || document.activeElement?.closest('#kinds')) escapeTurn();
     return;
   }
   if (!(event.ctrlKey || event.metaKey) || event.altKey || !store.state || document.querySelector('dialog[open]')) return;

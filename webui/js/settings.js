@@ -1,14 +1,15 @@
 /* The settings window. Only the open tab is drawn. */
-import { desktop, modelLocked, nice, on, store, chatLocked } from './store.js';
+import { chatLocked, desktop, deviceLocked, modelLocked, nice, on, store } from './store.js';
 import { $, gigabytes, icon, make, megabytes, plural, rate, toast } from './dom.js';
-import { modelAction, post, quiet, saveFile, setting } from './api.js';
+import { get, modelAction, post, quiet, saveFile, setting } from './api.js';
+import { confirmRemoval } from './dialogs.js';
 import { closeMenu } from './menu.js';
 import { closeSide } from './sidebar.js';
 
 const FORMATS = { fp32: '32-bit numbers', bf16: '16-bit numbers (bf16)', fp16: '16-bit numbers (fp16)' };
-const TABS = { models: drawModels, discover: drawDiscover, runtime: drawRuntime, sandbox: drawSandbox, data: () => {}, general: drawGeneral };
+const TABS = { general: drawGeneral, chat: drawChat, dungeon: () => drawPrefs($('tab-dungeon')), models: drawModels, discover: drawDiscover, runtime: drawRuntime, sandbox: drawSandbox, data: () => {}, developer: drawDeveloper };
 const settings = $('settings-dialog');
-let tab = 'models';
+let tab = 'general';
 let armed = '';                 // the model whose remove button waits for a second press
 let armedTimer = 0;
 let looked = false;             // the published list was asked for since the dialog opened
@@ -89,7 +90,10 @@ function modelRow(entry, discover) {
     row.append(action(download && download.state !== 'done' ? 'Continue' : 'Download',
       () => modelAction('download', { name: entry.name }), busy));
   } else if (inUse(entry)) {
-    row.append(make('span', 'tag', 'In use'));
+    const { ready, activity, canceling } = store.state.model;
+    if (activity === 'Loading') row.append(make('span', 'tag', canceling ? 'Canceling' : 'Loading'), action('Cancel', () => modelAction('unload'), canceling));
+    else if (ready) row.append(make('span', 'tag', 'In use'), action('Unload', () => modelAction('unload'), deviceLocked()));
+    else row.append(action('Load', () => modelAction('use', { name: entry.name }), modelLocked()));
   } else {
     row.append(action('Use', () => modelAction('use', { name: entry.name }), modelLocked()));
     if (!discover && entry.removable) row.append(removeButton(entry));
@@ -150,7 +154,7 @@ function drawRuntime() {
   const model = store.state.model;
   for (const button of $('device-row').children) {
     button.classList.toggle('on', button.dataset.device === store.state.device);
-    button.disabled = modelLocked();
+    button.disabled = deviceLocked();
   }
   const measured = model.ready ? model.measured : null;
   const devices = [];             // what the benchmark measured: name, detail, tokens per second, in use, all results
@@ -172,7 +176,7 @@ function drawRuntime() {
     : !model.ready ? (model.installed ? 'Model not loaded. Choose a device to retry.' : 'Download a model first.')
     : !measured ? 'Running on ' + (model.gpu ? model.device : 'the CPU') + '.'
       : !model.gpu_name ? 'PyTorch sees no GPU on this computer.' : '';
-  $('benchmark').disabled = modelLocked() || !model.ready;
+  $('benchmark').disabled = deviceLocked() || !model.ready;
   const engine = store.state.runtime;
   const row = make('div', 'row');
   row.append(describe(engine.name + ' ' + engine.version,
@@ -214,22 +218,139 @@ function drawSandbox() {
   $('sandbox-folder').textContent = sandbox.folder ? 'This chat’s files stay in ' + sandbox.folder + ' until you delete the chat.' : '';
 }
 
+/* ---- preferences: every control with data-pref shows and changes one of them ---- */
+const root = document.documentElement;
+function drawPrefs(panel) {
+  const { prefs } = store.state;
+  for (const node of panel.querySelectorAll('[data-pref]')) {
+    const value = prefs[node.dataset.pref];
+    if (node.matches('.switch')) node.setAttribute('aria-checked', String(value));
+    else for (const option of node.children) {
+      const on = JSON.parse(option.dataset.value) === value;
+      option.classList.toggle('on', on);
+      option.setAttribute('aria-checked', String(on));
+    }
+  }
+}
+const pref = (key, value) => setting({ prefs: { [key]: value } }).catch(quiet);
+settings.addEventListener('click', (event) => {
+  const option = event.target.closest('button');
+  const key = option?.closest('[data-pref]')?.dataset.pref;
+  if (!key) return;
+  pref(key, option.matches('.switch') ? option.getAttribute('aria-checked') !== 'true' : JSON.parse(option.dataset.value));
+});
 function drawGeneral() {
-  $('set-budget').disabled = chatLocked();
-  if (document.activeElement !== $('set-budget')) $('set-budget').value = store.state.settings.budget || '';
-  const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-  for (const button of $('theme-row').children) button.classList.toggle('on', button.dataset.theme === theme);
-  $('library-text').textContent = 'Soul.md says who the model is and Manprot.md where to find things. Add Markdown files with facts to knowledge-base and instructions to skills. Changes count from the next message. The folder is ' + store.state.home + '/model.';
-  $('library-open').hidden = !desktop;
+  drawPrefs($('tab-general'));
+  for (const button of $('theme-row').children) button.classList.toggle('on', button.dataset.theme === root.dataset.choice);
+  $('send-hint').textContent = store.state.prefs.send === 'ctrl' ? 'Enter starts a new line.' : 'Shift + Enter starts a new line.';
   $('home-text').textContent = 'Chats, downloads and settings are kept in ' + store.state.home + '.';
+}
+function drawChat() {
+  drawPrefs($('tab-chat'));
+  if (document.activeElement !== $('set-budget')) $('set-budget').value = store.state.prefs.budget || '';
+  $('library-text').textContent = 'The folder is ' + store.state.home + '/model.';
+  $('library-open').hidden = !desktop;
+}
+function drawDeveloper() {
+  $('dev-switch').setAttribute('aria-checked', String(!!store.state.dev));
+  $('linux').hidden = !store.state.dev;
+  if (store.state.dev) drawLinux();
+}
+
+/* ---- the model's own Linux ---- */
+const choices = (sizes) => sizes.map((size) => {
+  const button = make('button', '', size + ' GB');
+  button.type = 'button';
+  button.setAttribute('role', 'radio');
+  button.dataset.value = size;
+  return button;
+});
+const linuxAction = (action, fields) => post('/api/linux', { action, ...fields }).catch(quiet);
+function drawLinux() {
+  const { linux, prefs } = store.state;
+  if (!$('linux-size').children.length) {
+    $('linux-size').replaceChildren(...choices(linux.sizes));
+    $('linux-memory').replaceChildren(...choices(linux.memory));
+  }
+  drawPrefs($('linux'));
+  const there = linux.size !== null;
+  for (const button of $('linux-size').children) {
+    const on = Number(button.dataset.value) === (linux.size ?? prefs.linux_size);
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-checked', String(on));
+    button.disabled = !!linux.busy;
+  }
+  $('linux-use').hidden = !there;
+  $('linux-text').textContent = there ? linux.version + ' · ' + gigabytes(linux.used) + ' of ' + linux.size + ' GB used' : '';
+  $('linux-work').hidden = !linux.busy;
+  $('linux-busy').textContent = linux.busy + '…';
+  $('linux-bar').parentNode.hidden = linux.done === null;
+  $('linux-bar').style.width = Math.round((linux.done || 0) * 100) + '%';
+  $('linux-problem').hidden = !linux.problem;
+  $('linux-problem').textContent = linux.problem;
+  $('linux-setup').hidden = there || !!linux.busy;
+  $('linux-setup').disabled = linux.missing.length > 0;
+  $('linux-cancel').hidden = !linux.busy;
+  $('linux-reset').hidden = !there || !!linux.busy;
+  $('linux-hint').textContent = linux.missing.length ? 'This needs more programs: sudo dnf install ' + linux.missing.join(' ')
+    : there || linux.busy ? '' : 'Downloads Fedora with Python, gcc and git, about 170 MB. It takes a minute or two.';
+}
+$('linux-size').addEventListener('click', (event) => {
+  const size = Number(event.target.dataset.value);
+  if (!size) return;
+  if (store.state.linux.size === null) pref('linux_size', size);
+  else linuxAction('resize', { size });
+});
+$('linux-setup').addEventListener('click', () => linuxAction('setup', { size: store.state.prefs.linux_size }));
+$('linux-cancel').addEventListener('click', () => linuxAction('cancel'));
+$('linux-reset').addEventListener('click', () => confirmRemoval('Delete the Linux test ground?',
+  'This permanently deletes everything the model installed or saved there. Files of your chats stay.', () => linuxAction('remove')));
+
+/* ---- who the model is ---- */
+let soul = null;                // the saved text
+function loadSoul() {
+  return get('/api/soul').then((data) => {
+    soul = data.text.trim();
+    $('soul').value = soul;
+    $('soul').maxLength = data.limit;
+    drawSoul();
+  }).catch(quiet);
+}
+function drawSoul(note = '') {
+  $('soul-save').disabled = soul === null || $('soul').value.trim() === soul;
+  $('soul-note').textContent = note;
+}
+const saveSoul = (text) => setting({ soul: text }).then(loadSoul).then(() => drawSoul('Saved. It counts from the next message.')).catch(quiet);
+$('soul').addEventListener('input', () => drawSoul());
+$('soul-save').addEventListener('click', () => saveSoul($('soul').value));
+$('soul-reset').addEventListener('click', () => saveSoul(null));
+
+/* ---- what is saved ---- */
+const size = (bytes) => bytes < 1e6 ? Math.ceil(bytes / 1000) + ' kB' : megabytes(bytes);
+function loadData() {
+  get('/api/data').then((data) => {
+    const row = (title, count, name, bytes, story) => {
+      const node = make('div', 'row');
+      node.append(describe(title, count ? plural(count, name) + ' · ' + size(bytes) : 'None saved'),
+        action('Delete all…', () => confirmRemoval('Delete all ' + title.toLowerCase() + '?',
+          'This permanently deletes ' + plural(count, name) + (story ? '.' : ' with all versions and files.'),
+          () => post('/api/session', { action: 'clear', story, count }).then(loadData).catch(quiet)), !count || chatLocked()));
+      node.lastChild.classList.add('danger');
+      return node;
+    };
+    $('data-list').replaceChildren(row('Chats', data.chats, 'chat', data.chat_bytes, false),
+      ...(data.stories || store.state.dev ? [row('Adventures', data.stories, 'adventure', data.story_bytes, true)] : []));
+  }).catch(quiet);
 }
 
 function drawSettings() {
   if (!store.state || !settings.open) return;
   const shown = JSON.stringify([tab, armed, store.state.models, store.state.download, store.state.hub, store.state.model, store.state.device,
-    modelLocked(), store.state.model.activity && store.state.busy, store.state.runtime, store.state.sandbox, store.state.home, store.state.settings.budget, document.documentElement.dataset.theme]);
+    modelLocked(), deviceLocked(), store.state.model.activity && store.state.busy, store.state.runtime, store.state.sandbox, store.state.home, store.state.prefs, store.state.dev, store.state.linux, root.dataset.choice]);
   if (shown === drawnAs) return;
   drawnAs = shown;
+  $('tabs').querySelector('[data-tab="dungeon"]').hidden = !store.state.dev;
+  if (tab === 'dungeon' && !store.state.dev) { showTab('general'); return; }
   TABS[tab]();
 }
 function showTab(name) {
@@ -240,6 +361,8 @@ function showTab(name) {
   }
   for (const key of Object.keys(TABS)) $('tab-' + key).hidden = key !== name;
   drawSettings();
+  if (name === 'chat') loadSoul();
+  if (name === 'data') loadData();
   // The published list is fetched when Discover is opened and the saved one is over six hours old.
   if (name === 'discover' && settings.open && !looked && !store.state.hub.loading &&
       (!store.state.hub.fetched || Date.now() / 1000 - store.state.hub.fetched > 6 * 3600)) {
@@ -266,7 +389,7 @@ $('tabs').addEventListener('click', (event) => {
 $('tabs').addEventListener('keydown', (event) => {
   if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(event.key)) return;
   event.preventDefault();
-  const names = Object.keys(TABS);
+  const names = Object.keys(TABS).filter((name) => name !== 'dungeon' || store.state.dev);
   const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
   const next = names[(names.indexOf(tab) + (forward ? 1 : names.length - 1)) % names.length];
   showTab(next);
@@ -279,14 +402,22 @@ $('device-row').addEventListener('click', (event) => {
   if (device) modelAction('device', { device });
 });
 $('benchmark').addEventListener('click', () => modelAction('benchmark'));
+const bright = matchMedia('(prefers-color-scheme: light)');
+function applyTheme() {
+  const { choice } = root.dataset;
+  root.dataset.theme = choice === 'light' || (choice === 'system' && bright.matches) ? 'light' : 'dark';
+}
+if (!desktop) bright.addEventListener('change', applyTheme);      // the window does this itself
 $('theme-row').addEventListener('click', (event) => {
-  const theme = event.target.dataset.theme;
+  const { theme } = event.target.dataset;
   if (!theme) return;
-  document.documentElement.dataset.theme = theme;
+  root.dataset.choice = theme;
   if (desktop) post('/api/theme', { theme }).catch(quiet);
+  else applyTheme();
   try { localStorage.setItem('manprot-theme', theme); } catch (error) { /* not saved */ }
   drawSettings();
 });
+$('dev-switch').addEventListener('click', () => setting({ dev: !store.state.dev }).catch(quiet));
 $('library-open').addEventListener('click', () => post('/api/library').catch(quiet));
 $('quit').addEventListener('click', () => {
   settings.close();
@@ -294,9 +425,12 @@ $('quit').addEventListener('click', () => {
 });
 $('set-budget').addEventListener('change', (event) => {
   const value = event.target.value.trim();
-  setting({ budget: value ? parseInt(value, 10) : null }).catch(quiet);
+  pref('budget', value ? parseInt(value, 10) : null);
 });
-on('state', drawSettings);
+on('state', () => {
+  root.dataset.size = store.state.prefs.size;
+  drawSettings();
+});
 
 /* ---- training data ---- */
 let preparing = false;

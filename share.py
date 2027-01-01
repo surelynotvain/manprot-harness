@@ -13,7 +13,7 @@ import re
 import socket
 import uuid
 
-from sessions import HOME, private_dir, write_private
+from sessions import HOME, is_story, private_dir, write_private
 
 REPO = 'Manprot/MP-Harness-Shared'
 LICENSE = 'CC-BY-4.0'
@@ -92,6 +92,9 @@ def prepare(sessions, system_prompt: str) -> dict:
         data = session.data
         if data.get('provider') != 'local':
             skipped.append((session, 'external provider: its terms may not allow training on its outputs'))
+            continue
+        if is_story(data):
+            skipped.append((session, 'adventures stay on this computer'))
             continue
         if data.get('personal'):
             skipped.append((session, 'the model read your own knowledge or skill files in it'))

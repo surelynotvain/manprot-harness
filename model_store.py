@@ -5,6 +5,8 @@ of published models is fetched only when asked for (the Discover tab) and kept i
 A download is pinned to one revision, and each file is checked against the checksum published for that revision
 before it is used. Only config.json, tokenizer.json and model.safetensors are ever fetched: no code and no pickles.
 Downloads are stored in ~/.manprot-harness/models.
+
+A model Manprot Lab trained on the user's chats is listed first when there is one.
 """
 
 from __future__ import annotations
@@ -24,13 +26,14 @@ import time
 import urllib.error
 import urllib.request
 
-from providers import HarnessError
+from providers import HarnessError, run_name
 import sessions as S
 
 HUB = (os.environ.get('HF_ENDPOINT') or 'https://huggingface.co').rstrip('/')     # a mirror can be set the usual way
 ORG = 'Manprot'
 MODELS = S.HOME / 'models'
 CACHE = S.HOME / 'models.json'
+TRAINED = 'MP-02-trained-in-Lab'                                   # its name here stays the same from round to round
 FILES = ('config.json', 'tokenizer.json', 'model.safetensors')     # in this order: the settings are checked first
 LIMITS = {'config.json': 200_000, 'tokenizer.json': 64 << 20, 'model.safetensors': 64 << 30}
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,95}')
@@ -86,6 +89,21 @@ def entry(name: str) -> dict | None:
     """What is written here about a pinned checkpoint."""
     item = PINNED.get(name)
     return {'name': name, **item} if item else None
+
+
+def tuned(release: Path) -> bool:
+    """Whether a local .pt release came out of SFT, which trains low and medium thinking. Told by its path, as the
+    trainers name their files: a base checkpoint can sit in the same folder."""
+    if release.suffix != '.pt':
+        return False
+    return ('sft' in release.stem.lower() or release.parent.name == 'sft'
+            or re.fullmatch(r'epoch_\d+_inference', release.stem) is not None
+            or (release.stem == 'inference' and (release.parent / 'epoch_1_inference.pt').is_file()))
+
+
+def thinking(name: str, release: Path) -> bool | None:
+    """Whether the local model was trained to think before it answers. None when that is not known."""
+    return True if tuned(release) else PINNED.get(name, {}).get('thinking')
 
 
 # ---- the hub ---------------------------------------------------------------------------------------------------------
@@ -285,12 +303,40 @@ def invalidate():
     _scan['at'] = 0.0
 
 
+def _trained() -> dict[str, tuple[Path, dict]]:
+    """The model Manprot Lab trained on the user's chats, as its latest.json names it."""
+    lab = Path(os.environ.get('MANPROT_LAB_HOME') or Path.home() / '.manprot-lab')
+    try:
+        latest = json.loads((lab / 'learn/latest.json').read_text(encoding='utf-8'))
+        folder = Path(latest['path'])
+        if not folder.is_absolute() or not all((folder / name).is_file() for name in FILES):
+            return {}
+        config = json.loads((folder / 'config.json').read_text(encoding='utf-8'))
+        if compatible(config):
+            return {}
+        number, base = _count(latest.get('round')), _text(latest.get('base'), 60)
+        return {TRAINED: (folder, {**facts(config), 'label': 'MP-02 trained in Lab', 'detail': f'Round {number}' if number else '',
+                                   'note': 'Trained on your chats in Manprot Lab' + (f', round {number}' if number else '')
+                                           + (f', from {short_name(base)}' if base else '') + '.'})}
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return {}
+
+
+def name_of(release: Path) -> str:
+    """The name a model has in the list, from its folder or file."""
+    if release.is_dir() or release.suffix == '.pt':
+        for name, (path, _) in _folders().items():
+            if path == release:
+                return name
+    return run_name(release) if release.suffix == '.pt' else release.name
+
+
 def _folders() -> dict[str, tuple[Path, dict]]:
-    """Complete model folders by name: from the harness model directory."""
+    """Complete models by name: the one trained in Lab, then the harness's downloads."""
     with _lock:
         if time.monotonic() - _scan['at'] < 3 and _scan['found'] is not None:
             return _scan['found']
-        found = {}
+        found = _trained()
         for root in (MODELS,):
             try:
                 folders = sorted(path for path in root.iterdir() if path.is_dir())
@@ -311,15 +357,17 @@ def _folders() -> dict[str, tuple[Path, dict]]:
 
 
 def locate(name: str) -> Path | None:
-    """The folder holding a complete copy of a model, or None."""
+    """The folder holding a complete copy of a model (a file for an SFT checkpoint), or None."""
     found = _folders().get(name)
     return found[0] if found else None
 
 
 def _records(current: Path | None = None) -> list[dict]:
-    """Published models (newest first), then models that are only on this computer."""
+    """The user's own models, then published ones (newest first), then the others on this computer."""
     local = _folders()
-    records, seen = [], set()
+    bare = {'repo': '', 'revision': '', 'created': '', 'downloads': 0, 'likes': 0, 'runs': True, 'why': '', 'published': False}
+    own = [name for name, (_, known) in local.items() if known.get('label')]
+    records, seen = [{**bare, 'name': name, 'facts': local[name][1], 'folder': local[name][0]} for name in own], set(own)
     published = {row['name']: row for row in _cached()}
     for name, pin in PINNED.items():         # the pinned revision and checksums win over what the hub lists today
         base = published.get(name, {'name': name, 'downloads': 0, 'likes': 0})
@@ -337,8 +385,7 @@ def _records(current: Path | None = None) -> list[dict]:
         except (OSError, ValueError):
             pass
     for name, (folder, known) in sorted(extra.items()):
-        records.append({'name': name, 'repo': '', 'revision': '', 'created': '', 'downloads': 0, 'likes': 0,
-                        'runs': True, 'why': '', 'facts': known, 'published': False, 'folder': folder})
+        records.append({**bare, 'name': name, 'facts': known, 'folder': folder})
     return records
 
 
@@ -364,12 +411,13 @@ def rows(current: Path | None = None) -> list[dict]:
         files = record.get('files')
         pin = PINNED.get(record['name'], {})
         out.append({
-            'name': record['name'], 'label': short if record['runs'] and shorts[short] == 1 else record['name'],
+            'name': record['name'], 'detail': known.get('detail', ''),
+            'label': known.get('label') or (short if record['runs'] and shorts[short] == 1 else record['name']),
             'published': record['published'], 'runs': record['runs'], 'why': record['why'],
             'url': f'https://huggingface.co/{record["repo"]}' if record['repo'] else '',
             'step': known.get('step') or 0, 'tokens': known.get('tokens') or 0, 'context': known.get('context') or 0,
-            'stage': known.get('stage', ''), 'note': NOTES.get(record['name'], ''),
-            'bytes': sum(size for size, _ in files.values()) if files else None,
+            'stage': known.get('stage', ''), 'note': known.get('note') or NOTES.get(record['name'], ''),
+            'bytes': sum(size for size, _ in files.values()) if files else folder.stat().st_size if folder and folder.is_file() else None,
             'created': record['created'][:10], 'downloads': record['downloads'], 'likes': record['likes'],
             'latest': bool(record['published'] and record['runs'] and newest),
             'thinking': pin.get('thinking'),
@@ -382,7 +430,7 @@ def rows(current: Path | None = None) -> list[dict]:
 
 
 def remove(name: str):
-    """Delete a model the harness downloaded. Models in the source tree are never touched."""
+    """Delete a model the harness downloaded. Models anywhere else are never touched."""
     if not NAME.fullmatch(name):
         raise HarnessError('Unknown model.')
     folder = MODELS / name

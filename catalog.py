@@ -28,7 +28,8 @@ class SessionCatalog:
                         row = {'id': session.id, 'family': session.family, 'title': session.label(),
                                'updated': data.get('updated', ''), 'created': data.get('created', ''),
                                'model': data.get('model', ''), 'parent': data.get('parent'),
-                               'prefix': int(data.get('prefix', 0))}
+                               'prefix': int(data.get('prefix', 0)),
+                               'story': S.is_story(data)}
                     current[path] = (stamp, row)
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     continue
@@ -84,7 +85,7 @@ class SessionCatalog:
             first = rows[0]
             latest = max(rows, key=lambda row: (row['updated'], row['id']))
             item = {'id': first['id'], 'family': family, 'title': first['title'], 'count': len(rows),
-                    'updated': latest['updated'], 'model': latest['model']}
+                    'updated': latest['updated'], 'model': latest['model'], 'story': first['story']}
             if len(rows) > 1 and any(row['id'] == active for row in rows):
                 item['active'] = active
                 item['versions'] = self.navigation(rows, active)

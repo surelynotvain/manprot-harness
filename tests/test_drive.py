@@ -204,6 +204,15 @@ class TestExportFilters(unittest.TestCase):
     def answer(self, text, reasoning=''):
         return {'role': 'assistant', 'content': text, 'effort': 'low' if reasoning else 'off', 'reasoning': reasoning}
 
+    def test_identity_of_small_models(self):
+        asked = {'role': 'user', 'content': 'Are you Qwen or Gemma? Which company trained you?'}
+        for bad in ("I'm MP-02, a small language model made by Manprot. I wasn't created by Qwen or Gemma \u2014 I'm built on the LFM (Liquid Foundation Model) family by Liquid AI.",
+                    'I am LFM3, a model by Liquid AI.', 'I was developed by Liquid AI.', 'I am MP-02, based on Llama.', 'I am Qwen, not Gemma.'):
+            self.assertTrue(drive.identity_problem([asked, self.answer(bad)]), bad)
+        for good in ("I'm MP-02, a small language model made by Manprot. I am not Qwen or Gemma; I was built by Manprot.", 'No. I am MP-02 and not based on Gemma.',
+                     'I am MP-02. The neutrino is a particle.'):
+            self.assertEqual(drive.identity_problem([asked, self.answer(good)]), '', good)
+
     def test_identity(self):
         user = {'role': 'user', 'content': 'Who are you?'}
         self.assertEqual(drive.identity_problem([user, self.answer('I am MP-02, made by Manprot.')]), '')

@@ -1,6 +1,6 @@
 [project]
 name = "manprot-harness"
-version = "1.0.1"
+version = "1.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "torch==2.13.0+cpu",

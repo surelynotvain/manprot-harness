@@ -30,13 +30,13 @@ In Linux System Monitor, end **Manprot Harness** to close the desktop app. The w
 
 ### Around the window
 
-Chats are on the left, with a search field above them (**Ctrl+K**). **Ctrl+B** hides the sidebar, **Ctrl+N** starts a chat (**Ctrl+Shift+O** in a browser), **Ctrl+,** opens Settings and **Esc** stops a reply. The row above the message box selects the mode. Below the text are **+** (add a text file, choose how much the model remembers), **Web**, and the model with its device. Files can also be dropped on the window. Type `/` for the remaining commands. **Files** at the top right lists the chat's files, with a preview for HTML pages.
+Chats are on the left, with a search field above them (**Ctrl+K**). **Ctrl+B** hides the sidebar, **Ctrl+N** starts a chat (**Ctrl+Shift+O** in a browser), **Ctrl+,** opens Settings and **Esc** stops a reply. Below the text are **+** (add a text file, choose how much the model remembers), **Web**, and the model with its device. Files can also be dropped on the window. Type `/` for the remaining commands. **Files** at the top right lists the chat's files, with a preview for HTML pages.
 
 Steps the model takes with its tools fold into one line. Open it to see what was written, run or read.
 
 ### Replies and files
 
-You can open, create, and rename chats while the model loads or measures device speed. Messages sent during setup wait in the current chat. To switch chats before a queued message runs, press **Stop** or **Esc**. The message returns to the composer and model setup continues.
+You can open, create, and rename chats while the model loads or the harness tests the speed of this computer. **Cancel** beside the model name stops loading and brings back the model from before; **Unload** in the model menu frees its memory. Messages sent during setup wait in the current chat. To switch chats before a queued message runs, press **Stop** or **Esc**. The message returns to the composer and model setup continues.
 
 During generation, **Stop** or **Esc** interrupts the reply, including tool arguments, website drafts and automatic retries. If a model operation or a tool is already running, **Stopping…** appears until it returns. You can copy partial text before leaving the chat. The unfinished turn stays out of saved history.
 
@@ -46,13 +46,14 @@ Regeneration starts a new version at that prompt. It uses the active model and m
 
 All versions share one sidebar entry. Use the arrows beside **1 / 3** under the affected reply to switch versions. The first answer is version 1. Continuing the chat adds messages to the selected version. Deleting the sidebar entry removes all its versions and their files after confirmation.
 
-### Modes
+### Developer mode
 
-Choose the mode in the row above the message box.
+**Settings → Developer → Developer mode** shows what is still being worked on. It is off by default, and everything below is hidden then.
 
-- **Chat** is the default for new conversations.
-- **Agent Beta** works on the files of the chat. See below.
-- **Dungeon** narrates a text adventure one turn at a time. Describe a setting, then enter an action after each scene. Story generation runs without web or workspace tools. The memory setting controls how much earlier story the model sees.
+- **Thinking.** Low or medium, under the message box. MP-02 usually answers better without it.
+- **Agent Beta** works on the files of the chat; the row above the message box switches between Chat and Agent. See below.
+- **Dungeon** is a list of text adventures of its own in the sidebar. You write how the story begins. Then **Take a turn** with *Do*, *Say*, *Story* (the next lines, in your words) or *Guide* (what should happen), or press **Continue**, **Retry**, **Edit** or **Erase**. Typing starts a turn; a double-click on any part edits it. Settings → Dungeon has the length of each part, **Blur names** (a name shows when you point at it) and **Persistent world**, which notes health, items, companions, places and people by fixed rules and tells them to the narrator. It understands stories in English, and every note can be changed by hand. Adventures use no tools or web and never become training data.
+- **Linux test ground** gives the model a small Fedora Linux for its commands. See *Linux test ground* under Web page.
 
 ### How Agent mode works
 
@@ -77,7 +78,7 @@ Reading a file, small edits and simple fixes mostly work. Programs with some log
 
 ### The model's own files
 
-`~/.manprot-harness/model` holds Markdown files that tell the model who it is and what it knows. They are made on first use, and you can edit, add or delete them (**Settings → General → Open folder**). To the model they sit next to the files of the chat, so `ls` shows:
+`~/.manprot-harness/model` holds Markdown files that tell the model who it is and what it knows. They are made on first use, and you can edit, add or delete them (**Settings → Chats → Open folder**). To the model they sit next to the files of the chat, so `ls` shows:
 
 ```
 Soul.md            who the model is and how it talks            in every system prompt
@@ -96,7 +97,7 @@ These files are not part of `/send-data`: a saved chat keeps only the standard p
 
 ### Training data
 
-Open **Settings → Training data** and choose **Prepare ZIP**. Review the counts and select **Save ZIP**. The app processes all saved conversations on this computer, including chat versions, connected-provider conversations, recorded reasoning, tool calls and results. Empty or unreadable chats are counted as skipped. The export never invokes a model or uploads data. Only the saved copy is intended for sharing. The temporary ZIP is removed on normal shutdown.
+Open **Settings → Your data** and choose **Prepare ZIP**. Review the counts and select **Save ZIP**. The app processes all saved conversations on this computer, including chat versions, connected-provider conversations, recorded reasoning, tool calls and results. Empty or unreadable chats are counted as skipped. The export never invokes a model or uploads data. Only the saved copy is intended for sharing. The temporary ZIP is removed on normal shutdown.
 
 **The recipient can decode token IDs.** Automatic redaction covers common credentials, addresses and machine identifiers but can miss sensitive text. Files, titles, session IDs, private settings and account information are excluded as separate fields. Anything quoted in a message or tool result may remain. Send the archive only if all included conversations are safe and permitted to be shared and used for training, including any external model outputs. The command `/send-data` is a separate public sharing workflow.
 
@@ -123,16 +124,20 @@ If the harness restarts, the page reconnects by itself.
 
 Settings has these tabs:
 
-- **Models.** The models on this computer, which one is in use, and buttons to switch or remove one. Switching unloads the old model first, so two are never in memory at once; if the new one fails to load, the previous one comes back.
+- **Models.** The models on this computer, which one is in use, and buttons to switch or remove one. Switching unloads the old model first, so two are never in memory at once; if the new one fails to load, the previous one comes back. If you use Manprot Lab, the model it trained on your chats is listed first as **MP-02 trained in Lab** (`~/.manprot-lab/learn/latest.json` names it; its entry stays the same from round to round). It is not published and cannot be removed here.
 - **Discover.** Every public Manprot model on Hugging Face, newest first, read without an account or token. Models this harness can run (MP-02 checkpoints) can be downloaded; the others are listed with the reason they cannot run here (another architecture, a game agent, settings this version does not know). A download can be stopped and continued; each file is checked against the checksum Hugging Face publishes for it (and the two current models against checksums pinned in the code), and a file that does not match is deleted. The model chosen last time is loaded at the next start. Downloads are kept in `~/.manprot-harness/models`. Models show as "MP-02 40801"; the full name is in the tooltip.
-- **Runtime.** The engine that runs the model (PyTorch, its version and whether it uses an AMD or NVIDIA GPU or only the processor), the device in use and its measured speed. The first start measures this computer: each number format the GPU supports, and the CPU. It keeps the fastest and remembers the result in `~/.manprot-harness/device.json`; here you can force GPU or CPU or measure again. If the 16-bit format ever overflows on a GPU, it is retired on that computer and the reply continues in the next best one.
+- **Runtime.** The engine that runs the model (PyTorch, its version and whether it uses an AMD or NVIDIA GPU or only the processor), the device in use and its measured speed. The first start tests the speed of this computer: each number format the GPU supports, and the CPU. It keeps the fastest and remembers the result in `~/.manprot-harness/device.json` for every model of about the same size. This changes nothing in a model; here you can force GPU or CPU or measure again. If the 16-bit format ever overflows on a GPU, it is retired on that computer and the reply continues in the next best one.
 - **Sandbox.** What the model's commands can and cannot do, with a self-check that runs at every start (and on "Check again"): it tries, from inside the sandbox, to act as administrator, delete or read your files, write to the system, reach the network or the harness, see other programs, and run without end, and shows each result.
-- **Training data.** Prepares the ZIP described above.
-- **General.** Reply length cap, light or dark theme, where the harness keeps its files, and "Stop the harness".
+- **General.** Theme (dark, light or that of the system), text size, the key that sends, what opens and loads at start, where the harness keeps its files, and "Stop the harness".
+- **Chats.** What new chats start with (web, memory, reply length cap), and `Soul.md`, which tells the model who it is.
+- **Your data.** How much is saved, deleting all chats or adventures, and the ZIP described above.
+- **Dungeon** (in Developer mode only) and **Developer.** See Developer mode.
 
-**Sandbox.** Every command the model runs (`run_shell`) runs in bubblewrap with no network, no access to your home folder, a read-only system, no administrator rights and no way to gain them, and only its own workspace folder writable. Each command is limited to 5 seconds, 1 GB of memory (no swap), 24 processes, 4 seconds of processor time and 1 MiB per file. Each chat has a private folder in `~/.manprot-harness/workspaces` that survives restarts. The harness limits it to 256 MB and 20,000 entries. Deleting a conversation also deletes its workspace. File tools cannot leave the workspace (links included). If bubblewrap or the limits are not available, commands stay disabled. Web search and page reading run in the harness itself, not in the sandbox: they only fetch public `https` pages and refuse addresses on this computer or the local network.
+**Sandbox.** Every command the model runs (`run_shell`) runs in bubblewrap with no network, no access to your home folder, a read-only system, no administrator rights and no way to gain them, and only its own workspace folder writable. Each command is limited to 5 seconds, 1 GB of memory (no swap), 24 processes, 4 seconds of processor time and 1 MiB per file. Each chat has a private folder in `~/.manprot-harness/workspaces` that survives restarts. The harness limits it to 256 MB and 20,000 entries. Deleting a conversation also deletes its workspace. File tools cannot leave the workspace (links included). If bubblewrap or the limits are not available, the chat does not start. Web search and page reading run in the harness itself, not in the sandbox: they only fetch public `https` pages and refuse addresses on this computer or the local network.
 
 **Web search.** With web search on, the model searches and reads pages; it is given a short excerpt of each page around the question, because MP-02 copies long pages instead of answering from them. With it off, nothing is fetched, and if the model still reaches for the web it is asked again to answer from what it knows.
+
+**Linux test ground.** With Developer mode on, `run_shell` can run in a small Fedora Linux instead, where the model is root and may install programs (`testground.py`). You choose its disk space (2 to 32 GB), the memory of one command and whether it has internet. Everything in it lives in one ext4 file, `~/.manprot-harness/linux/disk.img`, which cannot grow past that space, can be resized, and is deleted with one button. Setup downloads Fedora's container image (checked against its checksum) and installs Python, gcc, make and git: about 170 MB and, on a fast line, half a minute. Each command is a rootless podman container: root inside is your ordinary user outside, and it sees only that disk and, at `/work`, the files of the open chat. It gets 20 seconds (300 to install programs when the internet is on), 4 processors and 256 processes; programs left running end with the command. With the internet on, only public addresses can be reached, not this computer or the local network. The containers run without SELinux separation, because that would need your files relabeled. It needs podman, passt, e2fsprogs and fuse3; the page says what is missing. File tools keep working on the chat's folder, and the limits on that folder stay.
 
 **Access.** The server listens on 127.0.0.1 only. The link printed at start ends in `?t=…`; opening it once unlocks that browser with a cookie (the token is in `~/.manprot-harness/webui.json`). Requests without the cookie, from another site or for another host name are refused. A page the model wrote is previewed in a sandboxed frame that cannot reach the network or the harness.
 
@@ -156,7 +161,7 @@ printf 'What is the capital of France?\n/exit\n' | ./launch.sh chat --no-web
 
 The default model is the local MP-02-500M-40801 export (16,384-token context). Start another compatible export with `--release DIRECTORY` or load a local Menro `inference.pt` with `--release FILE`.
 
-MP-02-500M-40801 is a pretraining checkpoint, not a tuned chat model, so it can misread small talk as a coding task. In Chat it gets its tools only when they could help: the message is about files or commands, the workspace has files, or web access is on and the message does not ask for a piece of code. If it repeats the same tool call within a turn, the harness does not run it again, and on the next repeat it stops the turn and asks for an answer without tools. A Chat request about files ends with an error instead, so that it cannot claim work it did not do. If it writes its answer inside its thinking and ends the turn, that text is shown as the reply. If it answers a question with its stock introduction ("Je suis MP-02…"), the harness asks once more without the tool instructions and says so; greetings and questions about the model keep the introduction. `/think off` usually gives it the best chance.
+MP-02-500M-40801 is a pretraining checkpoint, not a tuned chat model, so it can misread small talk as a coding task. In Chat it gets its tools only when they could help: the message is about files or commands, the workspace has files, or web access is on and the message does not ask for a piece of code. A file or command that it writes shows on the page while it is being written. If it repeats the same tool call within a turn, the harness does not run it again, and on the next repeat it stops the turn and asks for an answer without tools. A Chat request about files ends with an error instead, so that it cannot claim work it did not do. If it writes its answer inside its thinking and ends the turn, that text is shown as the reply. If it answers a question with its stock introduction ("Je suis MP-02…"), the harness asks once more without the tool instructions and says so; greetings and questions about the model keep the introduction. `/think off` usually gives it the best chance.
 
 ### Sessions
 
@@ -168,15 +173,21 @@ Every conversation is saved as a private file in `~/.manprot-harness/sessions` (
 
 Nothing is sent until you type `share`. Before that, the harness redacts keys, tokens, email addresses, home paths, IP addresses and your account and machine names, writes a preview to `~/.manprot-harness/shared/`, and shows a summary. Sessions with a connected provider are skipped, because provider terms may not allow training on their outputs. The pull request uses your `hf auth login` token. Without one, the harness asks for a token once and does not save it.
 
-Type `/help` for commands. Thinking starts off and can be set with `/think low` or `/think medium`. Use `/generation live` or `/generation final` to choose when replies appear, and `/tokens 512` or `/tokens unlimited` to set or clear the generation cap. The default has no harness generation cap. Local generation still fits in the checkpoint’s context (16,384 tokens for 40,801; 4,096 for 28,321 and older).
+Type `/help` for commands. Thinking starts off and can be set with `/think low` or `/think medium`. In the app, a local SFT `.pt` release also shows a Thinking chip in the message box to choose Off, Low or Medium. Use `/generation live` or `/generation final` to choose when replies appear, and `/tokens 512` or `/tokens unlimited` to set or clear the generation cap. The default has no harness generation cap. Local generation still fits in the checkpoint’s context (16,384 tokens for 40,801; 4,096 for 28,321 and older).
 
-The harness keeps one previous exchange by default. `/memory off` sends the current user turn with any tool activity from that turn, while `/memory all` retains earlier exchanges up to the model's context. Workspace files persist across turns. Use `/workspace` to see files, `/export ./new-directory` to copy text files out, and `/reset` for a fresh workspace.
+The harness keeps one previous exchange by default. `/memory off` sends the current user turn with any tool activity from that turn, while `/memory all` retains earlier exchanges up to the model's context. When a turn no longer fits in the context, the model writes short notes about it (`compact.py`) and goes on from them with a nearly empty context; what the notes lack is still in the saved session. Workspace files persist across turns. Use `/workspace` to see files, `/export ./new-directory` to copy text files out, and `/reset` for a fresh workspace.
 
 When you ask local MP-02 to create a single HTML page, the harness checks the saved file or saves a complete HTML reply into the workspace. It checks document structure and local asset paths, can add inline styles when the generated page references a missing stylesheet, and gives the model one retry if the first page is incomplete.
 
-Interactive search uses a public web index and can fall back to Wikipedia. With web access on, searches that name Hugging Face and short names with no useful web results can query its public model catalog and publisher profiles. Fetch takes public HTTPS URLs. `/web off` disables search and fetching. Generated tasks such as `/task 40004` always use offline fixtures. The shell can compile or run code in the workspace with no network, an isolated filesystem and process namespace, no elevated privileges, and time, memory and process limits.
+Interactive search asks DuckDuckGo first. When DuckDuckGo wants proof of a human, it is left alone for an hour and the free, keyless search services of Exa (mcp.exa.ai) and then Parallel (mcp.parallel.ai) are asked, with Wikipedia as the last resort. They get the search words and nothing else of the chat; both say that they may use what they are sent to improve their own models. Their results are marked `"via": "exa.ai"` or `"via": "parallel.ai"`, because Parallel forbids training a language model on its results and Exa's terms do not clearly allow it; Manprot Lab leaves those chats out of its training. A question for the news without a subject is answered from the feeds of BBC and France 24, TVN24 and Polsat News, or franceinfo and France 24. With web access on, searches that name Hugging Face and short names with no useful web results can query its public model catalog and publisher profiles. Fetch takes public HTTPS URLs. `/web off` disables search and fetching. Generated tasks such as `/task 40004` always use offline fixtures. The shell can compile or run code in the workspace with no network, an isolated filesystem and process namespace, no elevated privileges, and time, memory and process limits.
 
 Connect a model with `/connect openrouter MODEL` or `/connect opencode-go MODEL`. The harness uses `OPENROUTER_API_KEY` or `OPENCODE_GO_API_KEY` (`OPENCODE_API_KEY` also works for Go), and prompts without echo if the key is absent. Switching providers starts a fresh conversation with a new workspace. A connected provider receives any workspace file contents it reads through tools. `/local` switches back to MP-02.
+
+Models differ in how they call tools, so for a connected model the harness:
+
+- reads calls written as text (the tags of Qwen, Mistral, LFM and MP-02, JSON in a code block) as well as native ones, and never shows them as part of the answer;
+- on this computer (Lab, Unsloth Studio), asks again when a call cannot be read, moves to MP-02's text syntax when the model's chat template has no tools, and leaves out the oldest messages when the chat no longer fits;
+- refuses an exact repeat of a call, except a command or a look at a file after something was changed, and asks for the answer when the model keeps repeating, ends without one or runs out of steps.
 
 - [OpenRouter model catalog](https://openrouter.ai/models)
 - [OpenCode Go connection and session settings](https://opencode.ai/docs/console/harnesses/)
@@ -270,22 +281,37 @@ Repeat `--src` to include additional compatible SFT files.
 | `chat_core.py`, `commands.py`, `prompts.py`, `sessions.py` | one chat, its slash commands, what the model is told, saving |
 | `engine.py`, `agent.py`, `html_pages.py`, `calculator.py`, `web_tools.py` | one turn, Agent mode, and the tools |
 | `sandbox.py`, `sandbox_check.py`, `library.py` | workspace and limits, self-check, the model's own files |
+| `testground.py` | the model's own Fedora Linux |
+| `story.py`, `world.py` | adventures and their moves, and what the persistent world notes |
+| `drafting.py` | a tool call shown while it is written |
+| `compact.py` | compacting: when, what the model is asked, what is kept |
 | `providers.py`, `tool_json.py`, `fastgen.py`, `model_store.py` | running models, repairing tool calls, fast generation, downloads |
 | `training.py`, `dataset.py`, `share.py` | collect, verify and pack; the ZIP; `/send-data` |
 | `drive.py` | turn-by-turn chats with an Unsloth Studio model from the shell, and their SFT export |
 
 ## Local checks
 
-Run these from the repository root on Linux after `uv sync --locked`. The tests use disposable profiles. The desktop tests need a virtual display; `desktop_smoke.py` loads the real checkpoint on the CPU, and `desktop_process.py` launches the app twice to check forced and graceful shutdown. `agent_tasks.py` needs the real model and takes several minutes on a GPU. Never adjust the harness to its held-out tasks.
+Run these from the repository root on Linux after `uv sync --locked`. Set `MANPROT_TEST_MODEL` to a downloaded MP-02 40801 folder for the desktop tests. The tests use disposable profiles. The desktop tests need a virtual display; `desktop_smoke.py` loads the real checkpoint on the CPU, and `desktop_process.py` launches the app twice to check forced and graceful shutdown. `agent_tasks.py` needs the real model and takes several minutes on a GPU. Never adjust the harness to its held-out tasks.
 
 ```bash
 .venv/bin/python -B -W error::RuntimeWarning tests/test_harness.py
 .venv/bin/python -B tests/test_agent.py
 .venv/bin/python -B tests/test_library.py
 .venv/bin/python -B tests/test_drive.py
+.venv/bin/python -B tests/test_connected.py
+.venv/bin/python -B tests/test_compact.py
+.venv/bin/python -B tests/test_portable.py
+.venv/bin/python -B tests/test_story.py
+.venv/bin/python -B tests/test_linux.py
+.venv/bin/python -B tests/linux_ground.py                         # sets up a real one (170 MB)
 node --test tests/page.test.mjs
-QT_QPA_PLATFORM=xcb QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu xvfb-run -a .venv/bin/python -B tests/desktop_smoke.py
-QT_QPA_PLATFORM=xcb QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu xvfb-run -a .venv/bin/python -B tests/desktop_context.py
-xvfb-run -a .venv/bin/python -B tests/desktop_process.py
+QT_QPA_PLATFORM=xcb QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu xvfb-run -a -s '-screen 0 1600x1000x24' .venv/bin/python -B tests/desktop_smoke.py
+QT_QPA_PLATFORM=xcb QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu xvfb-run -a -s '-screen 0 1600x1000x24' .venv/bin/python -B tests/desktop_context.py
+QT_QPA_PLATFORM=xcb QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu xvfb-run -a -s '-screen 0 1600x1000x24' .venv/bin/python -B tests/desktop_story.py /tmp/shots    # settings, adventures, live files
+xvfb-run -a -s '-screen 0 1600x1000x24' .venv/bin/python -B tests/desktop_process.py
 .venv/bin/python -B tests/agent_tasks.py --samples 5              # and --held-out
 ```
+
+## License
+
+The code in this repository is under the [MIT license](LICENSE). The Inter typeface in `webui/` is under the SIL Open Font License. The portable packages also contain Python, Qt for Python (PySide6, LGPL), PyTorch and other libraries; each keeps its own license, found in the `.dist-info` folders of `runtime/`. The models on Hugging Face have their own licenses.

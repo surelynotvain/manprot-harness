@@ -114,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == '/api/events':
                 return self._events()
-            if url.path in ('/api/commands', '/api/sessions', '/api/files', '/api/file'):
+            if url.path in ('/api/commands', '/api/sessions', '/api/files', '/api/file', '/api/soul', '/api/data'):
                 return self._json(app.get(url))
             if url.path == '/api/dataset':
                 path = app.archive(query.get('name', [''])[0])

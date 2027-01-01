@@ -127,6 +127,8 @@ def build(destination: Path, release: Path) -> dict:
             for path in sorted(S.SESSIONS.glob('*.json')):
                 try:
                     data = S.Session.load(path).data
+                    if S.is_story(data):
+                        continue
                     group = groups.setdefault(data.get('family') or data['id'], len(groups))
                     result = _encode(data, tok, redactor, seen, group)
                 except (ValueError, KeyError, TypeError, AttributeError, OSError, OverflowError):

@@ -14,34 +14,40 @@ import threading
 
 from commands import Commands
 from common import CONTROL
+from compact import Compacting
 from engine import interactive_turn
-from prompts import ABOUT_MODEL, INTRODUCTION, story_scene, system_prompt
+from prompts import second_try, system_prompt
 from providers import HarnessError, LocalModel
 from sandbox import HarnessSandbox, workspace
 import library
 import sessions as S
+from story import Prose, Stories
 
 
 CHAT_MODES = ('chat', 'agent', 'dungeon')
 
 
 class Interrupted(HarnessError):
+    canceled = True
+
     def __init__(self):
         super().__init__('Interrupted.')
 
 
-class Chat(Commands):
+class Chat(Commands, Stories):
     def __init__(self, args, emit, ask, changed=lambda: None):
         self.args = args
         self._emit, self.ask, self.changed = emit, ask, changed
         self.cancel = threading.Event()
+        self.halt = threading.Event()  # set to stop loading a model
         self.mode, self.memory, self.budget, self.web = args.effort, args.memory, args.max_tokens, args.web
+        self.dev = True                # the app turns this off unless Developer mode is on: no thinking, no new modes
         self.interaction = 'chat'
         self.live = args.generation == 'live'
         self.local = self.backend = None
         self.task = None
         self.stack = ExitStack()
-        self.sandbox = None
+        self.sandbox = self.linux = None
         self.messages = [{'role': 'system', 'content': system_prompt()}]
         self.session = None
         self.generated = 0
@@ -49,6 +55,7 @@ class Chat(Commands):
         self.closed = False
         self.replay_limit = 6          # messages shown on resume; the app shows all
         self.announce_setup = True     # say in the chat which chat and model were opened
+        self.stage = Prose(emit)       # where the parts of a story are shown; the app shows them on its page
         self.on_reply = None           # notify the graphical UI only about committed answers
 
     # ---- state ------------------------------------------------------------------------------------------------------
@@ -57,7 +64,8 @@ class Chat(Commands):
         if self.backend is not None:
             return self.backend.model
         release = self.args.release          # an export directory (which may not be downloaded yet) or a .pt file
-        return release.name if release.is_dir() or not release.suffix else release.parent.name
+        import model_store
+        return model_store.name_of(release)
 
     @property
     def label(self) -> str:
@@ -71,22 +79,26 @@ class Chat(Commands):
     def provider(self) -> str:
         return self.backend.provider if self.backend is not None else 'local'
 
+    @property
+    def effort(self) -> str:
+        """The thinking effort in use. A chat keeps its own setting for when Developer mode is on again."""
+        return self.mode if self.dev else 'off'
+
     def thinking_note(self) -> str:
         """Base checkpoints were not trained to think: say so when thinking is on."""
-        if self.mode == 'off' or self.provider != 'local':
+        if self.effort == 'off' or self.provider != 'local':
             return ''
         import model_store
-        entry = model_store.entry(self.model_name)
-        if entry is None or entry.get('thinking', True):
+        if model_store.thinking(self.model_name, self.args.release) is not False:
             return ''
         return (f' {self.label} was not trained to think, so replies are usually worse with thinking on. '
                 'Use /think off for normal answers.')
 
     def speed_note(self) -> str:
-        """What tuning measured on this computer, for the line shown when the model is ready."""
+        """What was measured on this computer, for the line shown when the model is ready. Said once, when it is new."""
         local = self.local
         measured = local.measured if local else None
-        if not measured:
+        if not measured or measured['cached']:
             return ''
         parts = []
         if measured['gpu']:
@@ -95,15 +107,26 @@ class Chat(Commands):
             parts.append(f'CPU {measured["cpu"]:g} tokens/s')
         using = (local.FORMAT_NAMES[local.format] if local.device.type == 'cuda'
                  else f'{measured["threads"]} thread{"s" if measured["threads"] != 1 else ""}')
-        return (f' Tuned for this computer ({using}): {", ".join(parts)}'
-                f'{", remembered from an earlier run" if measured["cached"] else ""}.')
+        return f' Fastest setting here: {using} ({", ".join(parts)}).'
 
     def settings(self) -> dict:
         return {'mode': self.interaction, 'effort': self.mode, 'memory': self.memory, 'budget': self.budget, 'web': self.web}
 
+    def context(self) -> int:
+        """How much the model can read, in tokens. 0: not known, because it runs somewhere else."""
+        return self.backend.network.c.context if self.provider == 'local' and hasattr(self.backend, 'network') else 0
+
     def _system(self):
         return system_prompt(self.interaction, self.provider == 'local', files=self.task is None,
-                             web=not (self.sandbox is not None and self.sandbox.web_off))
+                             web=not (self.sandbox is not None and self.sandbox.web_off),
+                             linux=self.linux.note() if self.linux and self.task is None else '')
+
+    def use_linux(self, linux):
+        """Commands run in the model's own Linux (a TestGround), or in the small sandbox when this is None."""
+        if linux is not self.linux or linux and self.messages[0]['content'] != self._system():
+            self.linux = linux
+            if self.sandbox is not None:
+                self.set_interaction(self.interaction)
 
     def set_interaction(self, mode):
         if mode not in CHAT_MODES:
@@ -113,9 +136,11 @@ class Chat(Commands):
         self.sandbox.public_web = self.web and self.task is None and mode != 'dungeon'
         self.sandbox.verify_writes = mode == 'agent'
         self.sandbox.library = self.task is None and mode != 'dungeon'
+        self.sandbox.linux = self.linux if self.task is None else None
+        self.sandbox.stopped = lambda: self.cancel.is_set() or self.halt.is_set()
 
     def status(self) -> list[str]:
-        parts = [self.label, f'thinking {self.mode}', f'memory {self.memory}',
+        parts = [self.label, f'thinking {self.effort}', f'memory {self.memory}',
                  'web online' if (self.sandbox and self.sandbox.public_web) else 'web offline']
         if self.session and self.session.data['transcript']:
             parts.append(f'session “{self.session.label()[:32]}”')
@@ -124,7 +149,7 @@ class Chat(Commands):
         return parts
 
     def check_cancel(self):
-        if self.cancel.is_set():
+        if self.cancel.is_set() or self.halt.is_set():
             raise Interrupted()
 
     def say(self, text):
@@ -141,7 +166,7 @@ class Chat(Commands):
         self.new_session(imports=self.args.import_file)
         if cont or resume:
             try:
-                latest = S.recent(1)
+                latest = S.recent(1, stories=False)
                 target = latest[0].selected_version() if cont and latest else (S.find(resume) if resume else None)
                 if target is None:
                     if self.announce_setup:
@@ -190,11 +215,11 @@ class Chat(Commands):
             self.stack = stack.pop_all()
             self.task, self.session, self.sandbox = task, target, sandbox
 
-    def new_session(self, *, task=None, imports=()):
+    def new_session(self, *, task=None, imports=(), mode='chat'):
         target = S.Session.new(self.model_name, self.provider, self.settings())
         self._activate(target, task=task, imports=imports, seed=True)
         self.messages = self.messages[:1]
-        self.set_interaction('chat')
+        self.set_interaction(mode)
         if self.backend:
             self.backend.reset()
         self.changed()
@@ -220,7 +245,11 @@ class Chat(Commands):
         self._retain()
         transcript = target.data['transcript']
         self._emit('clear')
-        self.replay(transcript if self.replay_limit is None else transcript[-self.replay_limit:])
+        if self.interaction == 'dungeon':
+            for index, row in enumerate(transcript):
+                self.stage.part(index, row)
+        else:
+            self.replay(transcript if self.replay_limit is None else transcript[-self.replay_limit:])
         if self.announce_setup:
             self._emit('status', f'Resumed “{target.label()}” · {sum(m["role"] == "user" for m in transcript)} prompts · '
                                  f'{sum(1 for p in self.sandbox.root.rglob("*") if not p.is_symlink() and p.is_file())} workspace files')
@@ -292,7 +321,8 @@ class Chat(Commands):
         text = text.strip()
         if not text:
             return
-        self._emit('user', text)
+        if self.interaction != 'dungeon' or text.startswith('/'):
+            self._emit('user', text)
         if text.startswith('/'):
             try:
                 prompt = self.command(text)
@@ -305,44 +335,36 @@ class Chat(Commands):
         self.turn(text)
 
     def turn(self, prompt: str, *, retry=False):
+        if self.interaction == 'dungeon':      # the line mode; the app's page sends moves
+            try:
+                return self.play('do' if self.rows else 'story', prompt)
+            except HarnessError as error:
+                self._emit('end')
+                self._emit('status' if isinstance(error, Interrupted) else 'error', str(error))
+                return False
         self.check_cancel()
         if self.backend is None:
             self.load_local()
         # Written anew for every message, so an edit to Soul.md or a new knowledge file counts at once.
         self.messages[0] = {'role': 'system', 'content': self._system()}
-        previous = len(self.messages)
+        previous, notes, backend = len(self.messages), [], None
         self.messages.append({'role': 'user', 'content': prompt})
-        self.busy = 'Thinking' if self.mode != 'off' else 'Working'
+        self.busy = 'Thinking' if self.effort != 'off' else 'Working'
         self.changed()
         try:
             self.check_cancel()
-            if self.interaction == 'dungeon':
-                # Story text is never dispatched as a tool call, even after changing modes.
-                story = [row for row in self.messages if row['role'] != 'tool' and not row.get('tool_calls')]
-                def story_progress(kind, value):
-                    self.check_cancel()
-                    if kind not in ('reply', 'promote'):
-                        self._progress(kind, value)
-
-                options = {'story': True} if self.provider == 'local' else {}
-                reply = self.backend.complete(story, self.mode, min(self.budget or 224, 224), story_progress,
-                                              tools=False, **options)
-                if reply.calls or not reply.content.strip():
-                    raise HarnessError('No story turn was returned. Try describing your next action.')
-                answer, usage = story_scene(reply), reply.usage
-                if self.live:
-                    self._progress('reply', answer)
-                self.messages.append({'role': 'assistant', 'content': answer, 'reasoning': reply.reasoning,
-                                      'effort': self.mode if reply.reasoning else 'off'})
-            else:
-                answer, usage = interactive_turn(self.backend, self.sandbox, self.messages, self.mode, self.budget,
-                                                 self.args.max_turns, self._progress, check_cancel=self.check_cancel)
-                answer, usage = self._second_try(prompt, previous, answer, usage)
+            backend = Compacting(self.backend, self.context(), lambda *_: notes.append(1)) if self.context() else self.backend
+            answer, usage = interactive_turn(backend, self.sandbox, self.messages, self.effort, self.budget,
+                                             self.args.max_turns, self._progress, check_cancel=self.check_cancel)
+            answer, usage = second_try(self.backend, self.messages, previous, prompt, answer, usage, self.effort,
+                                       self.budget, self._progress)
             self.check_cancel()
             if not self.live:
                 self._emit('final', CONTROL.sub('', answer))
             self.generated += usage.get('completion_tokens', 0)
             new = self.messages[previous:]
+            if notes:                               # the next message goes on from the notes; the transcript keeps everything
+                self.messages[:] = backend.view(self.messages)
             self._retain()
             self.session.data['model'], self.session.data['provider'] = self.model_name, self.provider
             # Saved chats can be shared, so they keep only the standard part of the prompt.
@@ -368,37 +390,20 @@ class Chat(Commands):
             self.busy = ''
             self.changed()
 
-    def _second_try(self, prompt, previous, answer, usage):
-        """Local MP-02 sometimes answers a question with its stock introduction when it sees the tool instructions.
-        Ask once more without them; keep the first reply if the second attempt is no better."""
-        if (self.provider != 'local' or not INTRODUCTION.search(answer) or ABOUT_MODEL.search(prompt)
-                or any(m.get('tool_calls') for m in self.messages[previous + 1:])):
-            return answer, usage
-        self._emit('status', 'MP-02 replied with its introduction, so it was asked again without the tool instructions.')
-        try:
-            retry = self.backend.complete(self.messages[1:previous + 1], self.mode, self.budget, self._progress)
-        except Interrupted:
-            raise
-        except HarnessError as error:
-            self._emit('end')
-            self._emit('status', f'Second attempt failed ({error}); keeping the first reply.')
-            return answer, usage
-        self._emit('end')
-        if retry.calls or not retry.content.strip() or INTRODUCTION.search(retry.content):
-            self._emit('status', 'The second attempt was no better; keeping the first reply.')
-            return answer, usage
-        self.messages[previous + 1:] = [{'role': 'assistant', 'content': retry.content,
-                                         'effort': self.mode if retry.reasoning else 'off', 'reasoning': retry.reasoning}]
-        totals = {key: usage.get(key, 0) + retry.usage.get(key, 0) for key in {*usage, *retry.usage}}
-        return retry.content, totals
-
     def _progress(self, kind, value):
         self.check_cancel()
         if kind == 'busy':              # a file is being drafted: say so, its text is shown once it is saved
             self.busy = value
             self.changed()
             return
-        if kind in ('thinking', 'reply', 'promote') and not self.live:
+        if kind in ('thinking', 'reply', 'promote', 'draft') and not self.live:
+            return
+        if kind == 'draft':             # the file or command itself, while it is being written
+            doing = f'Writing {value["target"]}…' if value['target'] else 'Writing a command…'
+            if self.busy != doing:
+                self.busy = doing
+                self.changed()
+            self._emit(kind, value)
             return
         if kind == 'thinking':
             self.busy = 'Thinking'

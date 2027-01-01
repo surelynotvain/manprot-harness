@@ -23,9 +23,15 @@ class CalcError(ValueError):
     pass
 
 
+# Longest phrase first. "600 to the power of 5" and a calculator call written in those words both become 600 ** 5.
+_POWER = re.compile(
+    r'(?i)\s*(?:raised\s+to(?:\s+the\s+power(?:\s+of)?)?|to\s+the\s+power(?:\s+of)?|'
+    r'do\s+pot[eę]gi|[àa]\s+la\s+puissance)\s+')
+
+
 def normalize(text: str) -> str:
     """Accept the ways people write maths: × ÷ ^ − , as decimal point, 'x' between numbers, '15% of 80'."""
-    s = text.strip().rstrip('=?.! ')
+    s = _POWER.sub(' ** ', text.strip().rstrip('=?.! '))
     s = s.replace('×', '*').replace('·', '*').replace('÷', '/').replace('−', '-').replace('–', '-').replace('^', '**')
     s = s.replace('√', 'sqrt')
     s = re.sub(r'(?i)\s+mod\s+', ' % ', s)
@@ -300,7 +306,7 @@ def find_expression(text: str) -> str | None:
     match = re.fullmatch(rf'\s*(?:{_WORDS}\s*:?\s*)?(?P<e>.+?)\s*[=?.!]*\s*', s, re.I)
     if not match:
         return None
-    expr = match.group('e')
+    expr = _POWER.sub(' ** ', match.group('e'))
     expr = re.sub(r'(?i)\b(?:sqrt|square\s+root\s+of)\b\s*', 'sqrt ', expr).replace('sqrt (', 'sqrt(')
     expr = re.sub(r'(?i)sqrt\s+(\d+(?:\.\d+)?)', r'sqrt(\1)', expr)
     if not re.fullmatch(r'(?:sqrt|abs|of|z|de|mod|[\d\s.,+\-*/×÷xX^()%√·−–])+', expr, re.I):

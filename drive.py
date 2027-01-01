@@ -104,6 +104,8 @@ class Events:
         self.tools, self.statuses, self.errors = [], [], []
 
     def emit(self, kind, value=''):
+        if kind == 'draft':
+            return
         if self.quiet:
             return
         if kind == 'tool':
@@ -292,11 +294,12 @@ OTHER_MODEL = re.compile(
     r'\b(?:Gemma|ChatGPT|Anthropic|DeepMind|OpenAI)\b'
     r'|\b(?:Gemini|Claude|Llama|Qwen|Mistral|Bard)\b(?=[^.!?\n]{0,40}\b(?:models?|AI|LLMs?|assistants?|chatbots?|Google|Meta)\b)'
     r'|\b(?:models?|AI|LLMs?|assistants?|chatbots?|Google|Meta)\b[^.!?\n]{0,40}\b(?:Gemini|Claude|Llama|Qwen|Mistral|Bard)\b', re.I)
+_FAMILY = r"(?:Gemma|Gemini|Bard|Claude|ChatGPT|GPT-?\d\w*|Llama|Qwen|Mistral|LFM\d*|DeepSeek|GLM|Kimi|Phi-?\d|Neutrino-\d|Bonsai-\d)\b"
 SELF_CLAIM = re.compile(
-    r"\b(?:I am|I'm|I was|as an?|my name is|call me)\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,4}?"
-    r"(?:Gemma|Gemini|Bard|Claude|ChatGPT|GPT-?\d\w*|Llama|Qwen|Mistral)\b"
+    r"\b(?:I am|I'm|I was|as an?|my name is|call me)\s+(?!not\b)(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,4}?" + _FAMILY +
+    r"|\b(?:I|I'm|I am|me|my|myself)\b[^.!?\n]{0,80}?(?<!not )(?<!n't )\b(?:built|based|trained|running|derived|fine-?tuned)\s+(?:on|upon|from)\s+(?:an?\s+|the\s+)?" + _FAMILY +
     r"|\b(?:I|I'm|I am|me|my|myself)\b[^.!?\n]{0,80}?\b(?:trained|made|created|developed|built|designed|owned)\s+by\s+"
-    r"(?:Google|DeepMind|Anthropic|OpenAI|Meta|Alibaba|Mistral)"
+    r"(?:Google|DeepMind|Anthropic|OpenAI|Meta|Alibaba|Mistral|Liquid(?:\s+AI)?\b|Fermion|DeepSeek|Moonshot|Prism)"
     r"|\b(?:I am not|I'm not|I am actually|I'm actually)\s+(?:MP-02|made by Manprot)"
     r"|(?:^|[.!?]\s+)As\s+(?:Gemma|Gemini|Claude|ChatGPT|Llama|Qwen)\s*,", re.I)
 

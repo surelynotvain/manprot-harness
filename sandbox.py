@@ -7,7 +7,9 @@ import glob
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
+import subprocess
 import tempfile
 import time
 import uuid
@@ -15,6 +17,7 @@ import uuid
 from rl.tools import ToolSandbox
 
 import calculator
+from common import WEB_TOOLS
 import library
 from providers import HarnessError
 import web_tools
@@ -44,8 +47,15 @@ def scratch():
 
 class HarnessSandbox(ToolSandbox):
     workspace_scope = os.environ.get('MANPROT_HARNESS_SCOPE')
+    _slices = set()                 # the systemd slices of the workspaces whose commands can be ended
 
-    def __init__(self, *, public_web=False, **kwargs):
+    def __init__(self, *, public_web=False, cancellable=False, **kwargs):
+        """cancellable: cancel() ends a command that is running, instead of leaving it until its time limit."""
+        self._slice, self.canceled = '', False
+        if cancellable and not self.workspace_scope and shutil.which('systemctl'):
+            # rl/tools.py binds each command to this unit. systemd starts it with the first command, and stopping it
+            # stops the command at once.
+            self._slice = self.workspace_scope = f'manprot{uuid.uuid4().hex[:16]}.slice'
         self._folder = None
         self.preview_key = uuid.uuid4().hex   # invalidate all old file views on a chat switch
         self.guarded = bool(kwargs.get('limit_processes'))     # interactive use: the folder is on disk and capped
@@ -61,6 +71,8 @@ class HarnessSandbox(ToolSandbox):
         self.fixtures = kwargs.get('web_docs') is not None      # a generated task brings its own offline pages
         self.request = ''               # the user's request and the last search query: they pick the relevant
         self.query = ''                 # part of a long page
+        self.linux = None               # the model's own Linux, where its commands run when it is set up (testground.py)
+        self.stopped = lambda: False    # the user pressed Stop
         self.page_chars = None          # how much of a fetched page the model in use is given
 
     def execute(self, name, arguments):
@@ -68,7 +80,24 @@ class HarnessSandbox(ToolSandbox):
             return self._from_home(name, arguments)
         return self._execute(name, arguments)
 
+    @property
+    def roomy(self):
+        """The model in use can read more than MP-02, whose results keep the lengths it was trained with."""
+        return (self.page_chars or 0) > web_tools.LOCAL_PAGE_CHARS
+
     def _execute(self, name, arguments):
+        # rl/tools.py cuts every result at 4,000 characters, wherever that is. These two keep to a length themselves.
+        whole = {'read_file': self._read_whole} if self.roomy else {}
+        if self.public_web:
+            whole.update(web_search=self._tool_web_search, web_fetch=self._tool_web_fetch)
+        if name in whole and isinstance(arguments, dict):
+            try:
+                out = whole[name](**arguments)
+            except TypeError as error:
+                out = f'Error: invalid arguments for {name}: {error}'
+            except Exception as error:
+                out = f'Error: {error}' if self.roomy else f'Error: {type(error).__name__}: {error}'
+            return self._record(name, arguments, out, not out.startswith('Error:'))
         if name != 'calculator':
             return super().execute(name, arguments)
         if not isinstance(arguments, dict) or set(arguments) - {'expression'}:
@@ -133,8 +162,36 @@ class HarnessSandbox(ToolSandbox):
         self.history.append({'name': name, 'arguments': arguments, 'ok': ok, 'output': out})
         return ok, out
 
+    # ---- ending a command ----------------------------------------------------------------------------------------------
+    @staticmethod
+    def _stop_units(units):
+        if units:
+            subprocess.run(['systemctl', '--user', 'stop', '--no-block', *units], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+    def run_workspace_command(self, argv):
+        if self.canceled:
+            return subprocess.CompletedProcess(argv, 130, '', 'Stopped.')
+        if self._slice:
+            self._slices.add(self._slice)
+        return super().run_workspace_command(argv)
+
+    def cancel(self):
+        """End the command that is running, if any, and start no other."""
+        self.canceled = True
+        if self._slice in self._slices:
+            self._stop_units([self._slice])
+
+    @classmethod
+    def end_all(cls):
+        """End the commands of every workspace: this program is about to stop."""
+        cls._stop_units(sorted(cls._slices))
+
     def close(self):
         super().close()
+        if self._slice in self._slices:
+            self._slices.discard(self._slice)
+            self._stop_units([self._slice])
         if self._folder is not None:
             self._folder.cleanup()
             self._folder = None
@@ -148,17 +205,34 @@ class HarnessSandbox(ToolSandbox):
         """A chat whose web access the user switched off."""
         return not self.public_web and not self._offline()
 
-    def _tool_web_search(self, query):
+    def _tool_web_search(self, query, offset=0):
         if self.public_web:
             if isinstance(query, str):
                 self.query = query
-            return web_tools.search(query)
+            return web_tools.search(query, offset, 450, 9000) if self.roomy else web_tools.search(query, offset, 240, 3900)
         return super()._tool_web_search(query) if self._offline() else WEB_OFF
 
     def _tool_web_fetch(self, url):
         if self.public_web:
             return web_tools.fetch(url, f'{self.request} {self.query}', self.page_chars)
         return super()._tool_web_fetch(url) if self._offline() else WEB_OFF
+
+    def _read_whole(self, path, start_line=1, end_line=None):
+        """read_file for a model with more room: whole lines, and what to ask for to read on."""
+        start = max(1, int(start_line or 1))
+        text = self._tool_read_file(path, start, int(end_line or start + 399))
+        if text.startswith('Error:') or text == '(empty file)':
+            return text
+        lines, shown, used = text.split('\n'), [], 0
+        for line in lines:
+            if shown and used + len(line) > 9000:
+                break
+            shown.append(line[:4000] + ('…' if len(line) > 4000 else ''))
+            used += len(shown[-1]) + 1
+        total = len(self._safe_path(path).read_text(encoding='utf-8', errors='replace').splitlines())
+        last = start + len(shown) - 1
+        more = last < total and (len(shown) < len(lines) or not end_line)
+        return '\n'.join(shown) + (f'\n[The file has {total:,} lines. To read on, call read_file with start_line {last + 1}.]' if more else '')
 
     # ---- the folder's size ---------------------------------------------------------------------------------------
     def _entries(self):
@@ -213,13 +287,17 @@ class HarnessSandbox(ToolSandbox):
         if not self.guarded:
             return super()._tool_run_shell(command)
         before = self._entries()
+        linux = self.linux is not None and self.linux.ready
         started = time.monotonic()
-        out = re.sub(r'\n+stderr:\n\s*\Z', '', quiet(super()._tool_run_shell(command)) + '\n').rstrip('\n')
+        out, notes = self._in_linux(command) if linux else (quiet(super()._tool_run_shell(command)), [])
+        out = re.sub(r'\n+stderr:\n\s*\Z', '', out + '\n').rstrip('\n')
         elapsed = time.monotonic() - started
         code = re.match(r'(?:Error: )?exit_code=(\d+)', out)
         code = int(code.group(1)) if code else 0
-        notes = []
-        if code and elapsed >= LIMITS['seconds'] - 0.2:
+        if linux:
+            if code == 137 and not notes:
+                notes.append(f'note: the command was killed, most likely for using over {self.linux.memory} GB of memory.')
+        elif code and elapsed >= LIMITS['seconds'] - 0.2:
             notes.append(f'note: the command was stopped at the {LIMITS["seconds"]} second limit.')
         elif code == 153:
             notes.append(f'note: the command was stopped after writing more than {LIMITS["file"]} to one file or as output.')
@@ -228,12 +306,26 @@ class HarnessSandbox(ToolSandbox):
         trimmed = self._trim(before)
         if trimmed:
             notes.append(trimmed)
+        if len(out) + sum(map(len, notes)) > 3800:      # much output: its beginning, and the error message in any case
+            shown, mark, wrong = out.partition('\nstderr:\n')
+            wrong = wrong if len(wrong) <= 1500 else '…' + wrong[-1500:]
+            room = 3700 - len(wrong) - sum(map(len, notes))
+            if len(shown) > room:
+                shown = shown[:room] + '\n...[truncated]'
+            out = shown + mark + wrong
         if not notes:
             return out
         notes = '\n'.join(notes)
         if len(out) + len(notes) > 3900:      # the caller cuts a result at 4,000 characters: keep the notes in view
             out = out[:3880 - len(notes)] + '\n...[truncated]'
         return f'{out}\n{notes}'
+
+    def _in_linux(self, command):
+        def full():
+            return sum(size for size, _ in self._entries().values()) > WORKSPACE_BYTES
+        code, shown, wrong, why = self.linux.run(command, self.root, self.stopped, full)
+        out = f"{'Error: ' if code else ''}exit_code={code}\n" + (f'stdout:\n{shown}' if shown else '') + (f'\nstderr:\n{wrong}' if wrong else '')
+        return out.strip(), [f'note: the command was {why}.'] if why else []
 
     def _tool_write_file(self, path, content):
         if self.guarded and isinstance(content, str):
@@ -250,7 +342,10 @@ class HarnessSandbox(ToolSandbox):
 
     def _tool_edit_file(self, path, old_text, new_text):
         if not self.verify_writes:
-            return super()._tool_edit_file(path, old_text, new_text)
+            result = super()._tool_edit_file(path, old_text, new_text)
+            if self.roomy and result.startswith('Error: old_text not found'):
+                result += '. Read the file again and copy the text exactly, without the line numbers.'
+            return result
         p = self._safe_path(path)
         if not p.is_file():
             return f'Error: {path} does not exist. To create it call write_file with path and content.'
@@ -294,8 +389,8 @@ class HarnessSandbox(ToolSandbox):
 
 
 @contextmanager
-def workspace(task=None, imports=(), interactive=False, public_web=False, root=None, seed=True):
-    sandbox = HarnessSandbox(root_dir=root, web_docs=task.web_docs if task else None,
+def workspace(task=None, imports=(), interactive=False, public_web=False, root=None, seed=True, cancellable=False):
+    sandbox = HarnessSandbox(root_dir=root, web_docs=task.web_docs if task else None, cancellable=cancellable,
                              limit_processes=interactive, public_web=public_web and task is None)
     try:
         for path, content in (task.files.items() if task and seed else ()):

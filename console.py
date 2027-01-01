@@ -22,6 +22,8 @@ class Console:
         self.pending = ''
 
     def emit(self, kind, value=''):
+        if kind == 'draft':             # the line mode shows a file once it is saved
+            return
         text = CONTROL.sub('', value)
         colour = sys.stdout.isatty()
         if kind != self.phase and self.phase:
